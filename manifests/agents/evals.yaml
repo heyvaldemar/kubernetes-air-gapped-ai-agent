@@ -5,6 +5,16 @@
 # sign-in: the harness plays that front end too. It reaches the MCP server and the model
 # gateway, and nothing else (network-policies.yaml, and the gateway's own
 # rule in manifests/gateway/gateway.yaml).
+#
+# It starts behind a gate (ADR 26). On kind the network plugin judges a new
+# pod's packets only once it has read the pod's address from the API server, up
+# to about a second after the pod starts, and until then the pod can reach what
+# no policy selects: the API server, and pods in kube-system. The init
+# container lets the agent start once the MCP server accepts a connection and
+# the API server, which the agents' policies refuse and which is always up,
+# does not. @GATE_API_SERVER@ is "on" on kind and "off" in a cloud account
+# (scripts/evals.sh), where the API server's refusal is not yet shown by a check;
+# off, the gate waits for the MCP server alone.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -26,6 +36,38 @@ spec:
         runAsUser: 10001
         runAsGroup: 10001
         seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: wait-for-the-wall
+          image: docker.io/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+          command:
+            - python3
+            - -c
+            - |
+              import os, socket, sys, time
+              def opens(host, port):
+                  try:
+                      socket.create_connection((host, port), timeout=1).close()
+                      return True
+                  except OSError:
+                      return False
+              api = (os.environ["KUBERNETES_SERVICE_HOST"], int(os.environ.get("KUBERNETES_SERVICE_PORT", "443")))
+              end = time.monotonic() + 60
+              while time.monotonic() < end:
+                  if opens("mcp-server.mcp.svc.cluster.local", 8080) and (os.environ["GATE_API_SERVER"] == "off" or not opens(*api)):
+                      sys.exit(0)
+                  time.sleep(0.2)
+              print("the network policy never took hold")
+              sys.exit(1)
+          env:
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+            - {name: GATE_API_SERVER, value: "@GATE_API_SERVER@"}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
       containers:
         - name: agent
           image: docker.io/library/python:3.13-alpine@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e

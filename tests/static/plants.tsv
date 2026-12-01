@@ -222,3 +222,5 @@
 "scripts/gpu.sh"	"in_cluster llama-gpu \"$dir/gpu.json\" \"$MODEL\" \"$GPU_SLOTS\" 0"	"in_cluster llama-gpu \"$dir/gpu.json\" \"$MODEL\" 8 0"	"params"	"a GPU measured as eight slots whatever the server was given"
 "scripts/model.sh"	"'^\\s*(#|$)' \"$MODELS_LOCK\" | awk"	"'^\\s*(#|$)' \"$ROOT/models/models.lock\" | awk"	"params"	"a model built from the repository's lock whatever MODELS_LOCK names"
 "scripts/evals.sh"	"if [ \"$EVALS_DEADLINE_SECONDS\" -gt 21600 ]; then"	"if [ \"$EVALS_DEADLINE_SECONDS\" -gt 2160000 ]; then"	"params"	"a deadline of days, and people's tokens minted to outlive it"
+"manifests/agents/evals.yaml"	"        - name: wait-for-the-wall\n"	"        - name: wait\n"	"evals"	"an agent that starts with no gate"
+"manifests/agents/evals.yaml"	"                  if opens(\"mcp-server.mcp.svc.cluster.local\", 8080) and (os.environ[\"GATE_API_SERVER\"] == \"off\" or not opens(*api)):\n"	"                  if opens(\"mcp-server.mcp.svc.cluster.local\", 8080):\n"	"evals"	"a gate that never asks the API server"
