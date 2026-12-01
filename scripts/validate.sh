@@ -515,6 +515,8 @@ else:
     body = gate.group(2)
     if "mcp-server.mcp.svc.cluster.local" not in body or "KUBERNETES_SERVICE_HOST" not in body or "@GATE_API_SERVER@" not in body or "not opens(*api)" not in body or "exit(1)" not in body:
         bad.append("manifests/agents/evals.yaml: the gate does not wait for the MCP server and the API server's silence, or does not fail when the wall never takes hold")
+if not re.search(r'logs job/evals -c agent >"\$OUT/evals.jsonl"', open("scripts/evals.sh").read()):
+    bad.append("scripts/evals.sh: the evals log is read without -c agent, so kubectl's 'Defaulted container' line lands in evals.jsonl, which is JSON lines (ADR 26)")
 print("\n".join(bad) or "%d tasks, every one well-formed; the gates and the price say where they come from; the agent starts behind its gate" % len(tasks))
 sys.exit(1 if bad else 0)
 PY

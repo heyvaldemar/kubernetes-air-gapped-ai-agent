@@ -224,3 +224,4 @@
 "scripts/evals.sh"	"if [ \"$EVALS_DEADLINE_SECONDS\" -gt 21600 ]; then"	"if [ \"$EVALS_DEADLINE_SECONDS\" -gt 2160000 ]; then"	"params"	"a deadline of days, and people's tokens minted to outlive it"
 "manifests/agents/evals.yaml"	"        - name: wait-for-the-wall\n"	"        - name: wait\n"	"evals"	"an agent that starts with no gate"
 "manifests/agents/evals.yaml"	"                  if opens(\"mcp-server.mcp.svc.cluster.local\", 8080) and (os.environ[\"GATE_API_SERVER\"] == \"off\" or not opens(*api)):\n"	"                  if opens(\"mcp-server.mcp.svc.cluster.local\", 8080):\n"	"evals"	"a gate that never asks the API server"
+"scripts/evals.sh"	"logs job/evals -c agent >"	"logs job/evals >"	"evals"	"an evals log read without naming the container, with kubectl's Defaulted container line inside the JSON lines"

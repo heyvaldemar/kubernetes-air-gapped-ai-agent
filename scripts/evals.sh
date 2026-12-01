@@ -87,7 +87,10 @@ for _ in $(seq 1 $(( (EVALS_DEADLINE_SECONDS + 4) / 5 ))); do
   [ -n "$done_" ] && break
   sleep 5
 done
-kubectl -n agents logs job/evals >"$OUT/evals.jsonl" 2>&1 || true
+# -c agent: the Job has an init container (ADR 26), and without a container named
+# kubectl writes "Defaulted container ..." to stderr, which 2>&1 puts into the
+# JSON lines the parsers read.
+kubectl -n agents logs job/evals -c agent >"$OUT/evals.jsonl" 2>&1 || true
 
 # What actually happened, from the services themselves. The records service
 # logs the records it started with, every request with its status, and every
