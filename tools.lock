@@ -7,13 +7,13 @@
 # name  version  platform  url  member-in-archive  sha256
 kind v0.33.0 linux-amd64 https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 kind aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
 kind v0.33.0 darwin-arm64 https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-darwin-arm64 kind 0c8c7dbe5e23594a198b786c4bc13dacc101fa6196b0cb0b23a1ca44e61f4b4f
-kubectl v1.37.2 linux-amd64 https://dl.k8s.io/release/v1.37.2/bin/linux/amd64/kubectl kubectl c04487523e7aa7d1493f7808174c899db93d7a9cf57531420cd76b9bd415f8f4
-kubectl v1.37.2 darwin-arm64 https://dl.k8s.io/release/v1.37.2/bin/darwin/arm64/kubectl kubectl 55701af0d51815ee335f240e48acf0959c3c23017ed3fa816e880c4a92bae581
+kubectl v1.37.3 linux-amd64 https://dl.k8s.io/release/v1.37.3/bin/linux/amd64/kubectl kubectl 9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c
+kubectl v1.37.3 darwin-arm64 https://dl.k8s.io/release/v1.37.3/bin/darwin/arm64/kubectl kubectl 7ac1234e7731e902e5ab2153e2ed29bbe7abddd7b0be5ffd94afb7df47da8f27
 oras v1.4.0 linux-amd64 https://github.com/oras-project/oras/releases/download/v1.4.0/oras_1.4.0_linux_amd64.tar.gz oras d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1
 oras v1.4.0 darwin-arm64 https://github.com/oras-project/oras/releases/download/v1.4.0/oras_1.4.0_darwin_arm64.tar.gz oras 0a7f499bb28793a97bd0939de8654607e753ff6082fd72697a700868b9cdab53
 helm v4.3.2 linux-amd64 https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz linux-amd64/helm d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983
 helm v4.3.2 darwin-arm64 https://get.helm.sh/helm-v4.3.2-darwin-arm64.tar.gz darwin-arm64/helm 6f3421de3a8cc2ac578c8cfb33b8edde290dde2871bc1bab12e24f2e5caeaa90
-cosign v3.1.4 linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64 cosign 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
-cosign v3.1.4 darwin-arm64 https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-darwin-arm64 cosign 9f9b8cd557cf2e5b3df3373a00baa005a86b02391e3e06dd0ce37b3a1533d3a4
+cosign v3.1.6 linux-amd64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 cosign 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+cosign v3.1.6 darwin-arm64 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-darwin-arm64 cosign 0ce6045c42e9f21427b3a8b70d54b130ca35cdd88a38358cc303fc6fec7366ba
 kubeconform v0.8.0 linux-amd64 https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz kubeconform 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
 kubeconform v0.8.0 darwin-arm64 https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-darwin-arm64.tar.gz kubeconform f84f4dfbebf4a6b0b230385fa065a39ea35e02608c2b50d025dcf64775a69d67
