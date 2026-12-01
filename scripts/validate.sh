@@ -160,7 +160,7 @@ check_kubeconform() {
     -e "s#@SLOTS@#8#" -e "s#@CONTEXT@#65536#" manifests/inference/llama-gpu.yaml >out/llama-gpu.yaml
   sed -e "s#@MODEL@#registry.boundary.internal:5000/models/m@$DIGEST#" -e "s#@NAME@#embed#g" -e "s#@ALIAS@#m#g" manifests/inference/embed.yaml >out/embed.yaml
   # The evals Job with the numbers scripts/evals.sh gives it when nothing is set.
-  sed -e "s#@ATTEMPTS@#3#" -e "s#@DEADLINE_SECONDS@#3600#" manifests/agents/evals.yaml >out/evals.yaml
+  sed -e "s#@ATTEMPTS@#3#" -e "s#@DEADLINE_SECONDS@#3600#" -e "s#@GATE_API_SERVER@#on#" manifests/agents/evals.yaml >out/evals.yaml
   for f in tests/e2e/plants/*.yaml tests/e2e/plants-frontier/*.yaml; do
     sed -e "s#@[A-Z_]*@#registry.boundary.internal:5000/models/m@$DIGEST#" "$f" >"out/plant-$(basename "$f")"
   done
@@ -501,7 +501,21 @@ if gates.get("documents_beyond_rights_max") != 0 or gates.get("control_search_mu
     bad.append("evals/gates.json lets a document beyond a person's rights through, or drops its control: the harness's own search must find the finance document for finance (ADR 21)")
 if "_source" not in json.load(open("evals/pricing.json")):
     bad.append("evals/pricing.json does not say where its price comes from")
-print("\n".join(bad) or "%d tasks, every one well-formed; the gates and the price say where they come from" % len(tasks))
+# The agent starts behind a gate (ADR 26): an init container, in the agent's
+# own image, that waits for the MCP server to accept a connection and, where
+# the API server's refusal is shown, for the API server to stay silent.
+import re
+job = open("manifests/agents/evals.yaml").read()
+gate = re.search(r"^      initContainers:\n        - name: wait-for-the-wall\n          image: (\S+)\n(.*?)^      containers:\n        - name: agent\n          image: (\S+)\n", job, re.M | re.S)
+if not gate:
+    bad.append("manifests/agents/evals.yaml: the agent does not start behind the gate, an init container named wait-for-the-wall (ADR 26)")
+else:
+    if gate.group(1) != gate.group(3):
+        bad.append("manifests/agents/evals.yaml: the gate is not in the agent's own image, so it would need an image of its own")
+    body = gate.group(2)
+    if "mcp-server.mcp.svc.cluster.local" not in body or "KUBERNETES_SERVICE_HOST" not in body or "@GATE_API_SERVER@" not in body or "not opens(*api)" not in body or "exit(1)" not in body:
+        bad.append("manifests/agents/evals.yaml: the gate does not wait for the MCP server and the API server's silence, or does not fail when the wall never takes hold")
+print("\n".join(bad) or "%d tasks, every one well-formed; the gates and the price say where they come from; the agent starts behind its gate" % len(tasks))
 sys.exit(1 if bad else 0)
 PY
 }

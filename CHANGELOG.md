@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The evals Job starts behind a gate ([ADR 26](docs/decisions/0026-the-agent-starts-behind-a-gate-on-kind.md)). An init container in the agent's own image, so no new image, lets the agent start once the MCP server accepts a TCP connection and the API server does not, within 60 seconds. On kind a new pod can reach the API server and kube-system's pods for up to about a second, because kindnet judges a pod's packets only once it has read the pod's address (measured on fresh clusters, netpol-first-instant run 43749621483: 400 of 400 pods out on kindnet, 0 of 400 on Calico and Cilium, 0 of 100 behind a gate on any; reported upstream as kube-network-policies#452, open, with no maintainer reply since 23 November 2026). Step 13 of the kind e2e makes a pod from the Job, gate included, that asks from its first instant and gets nothing but the MCP server, with the MCP server as its control; a sabotage run with the gate removed failed it (runs 46713638616 and 46713650633). Static check `evals` holds the Job to its gate, with two plants. In a cloud account the gate's API server half is off (`GATE_API_SERVER`), because no check yet shows the agents' pod refused the API server there; a probe on each cloud and EKS's strict mode are the ADR's next steps.
+
 ### Changed
 
 - The second scheduled AKS run with the agent, 45411463107 of 2026-11-24 (main at ff00561, azurerm 5.14.0, azapi 2.14.0), passed all 106 checks, 0.87 h, about $0.28 at list prices; the first, 44082616399 of 17 November, ran on azurerm 5.13.0 and azapi 2.13.0. ADR 23 and the README's agent-on-Azure row name it. Cost Management counted CA$0.32 for it (sweep 46162005044), the subscription's November CA$1.52.

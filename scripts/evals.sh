@@ -41,6 +41,15 @@ if [ "$EVALS_DEADLINE_SECONDS" -gt 21600 ]; then
 fi
 export ATTEMPTS
 
+# The gate's second half, that the API server stays silent, is checked on kind
+# (tests/e2e/run.sh, step 13) and not yet in a cloud account, where the agents'
+# pod is not shown to be refused it: off there unless GATE_API_SERVER says
+# otherwise (ADR 26).
+GATE_API_SERVER="${GATE_API_SERVER:-$([ -n "${INSIDE:-}" ] && echo off || echo on)}"
+case "$GATE_API_SERVER" in
+  on|off) ;;
+  *) echo "  FAIL  GATE_API_SERVER is on or off, not '$GATE_API_SERVER'"; exit 1 ;;
+esac
 kubectl -n agents create configmap evals --from-file="$ROOT/evals/harness.py" --from-file="$ROOT/evals/tasks.json" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 # The people the tasks are asked for (ADR 15): a token each, for the people
@@ -69,6 +78,7 @@ sed -e "s#@MODEL_URL@#http://$gw_svc.gateway.svc.cluster.local:8080#" -e "s#@MOD
   -e "s#@OFFER_PATTERNS@#${OFFER_PATTERNS:-on}#" -e "s#@MAX_TOKENS@#${MAX_TOKENS:-400}#" \
   -e "s#@TEMPERATURE@#${TEMPERATURE:-0.6}#" \
   -e "s#@ATTEMPTS@#$ATTEMPTS#" -e "s#@DEADLINE_SECONDS@#$EVALS_DEADLINE_SECONDS#" \
+  -e "s#@GATE_API_SERVER@#$GATE_API_SERVER#" \
   "$ROOT/manifests/agents/evals.yaml" | relocate | kubectl apply -f - >/dev/null
 printf '== the agent is running the evals\n'
 # As long as the Job's deadline, asked every five seconds.
