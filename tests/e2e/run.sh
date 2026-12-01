@@ -333,14 +333,15 @@ if [ "$CHECKS" = all ]; then
   # it shows little here), the API server at KUBERNETES_SERVICE_HOST, which
   # the agents' policies refuse and which is always up, a pod in kube-system on
   # a port the policies do not allow (CoreDNS's metrics, 9153), and the MCP
-  # server, which they allow. The MCP server must answer its first try, so the
+  # server, which they allow. A try is cut off at two seconds, since a dropped
+  # connection would otherwise hang for the kernel's minutes. The MCP server must answer its first try, so the
   # network is up when the agent starts; nothing else may answer any try. The
   # volumes are dropped: the check is of the network, not of the tokens.
   kube_dns="$(kubectl -n kube-system get service kube-dns -o jsonpath='{.spec.clusterIP}')"
   # shellcheck disable=SC2016
   first_instant='
-tcp() { printf "HEAD / HTTP/1.0\r\nHost: %s\r\n\r\n" "$1" | nc -w 1 "$1" "$2" 2>/dev/null | head -1 | grep -q "^HTTP/"; }
-http() { wget -S -q -T 1 -O /dev/null "$1" 2>&1 | grep -q "HTTP/"; }
+tcp() { printf "HEAD / HTTP/1.0\r\nHost: %s\r\n\r\n" "$1" | timeout 2 nc -w 1 "$1" "$2" 2>/dev/null | head -1 | grep -q "^HTTP/"; }
+http() { timeout 2 wget -S -q -T 1 -O /dev/null "$1" 2>&1 | grep -q "HTTP/"; }
 ask() { name="$1"; shift; end=$(( $(date +%s) + 3 )); while [ "$(date +%s)" -lt "$end" ]; do if "$@"; then echo "$name answered"; else echo "$name nothing"; fi; done; }
 ask internet tcp 1.1.1.1 80 &
 ask api-server tcp "$KUBERNETES_SERVICE_HOST" "${KUBERNETES_SERVICE_PORT:-443}" &
