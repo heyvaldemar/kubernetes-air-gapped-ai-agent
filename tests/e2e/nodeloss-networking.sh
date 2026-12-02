@@ -38,7 +38,7 @@
 networking_refusal() {
   local mode="$1" before="$2" now="$3" required allowed judge need_ready name found mine pod n ready b bp bn
   case "$mode" in
-    kind) required="kube-proxy kindnet"; allowed=1; judge=all; need_ready=no ;;
+    kind) required="kube-proxy kindnet"; allowed=0; judge=all; need_ready=no ;;
     aws) required="kube-proxy aws-node"; allowed=0; judge=required; need_ready=yes; before="" ;;
     *) printf 'unknown\t-\tno rule for mode "%s"\n' "$mode"; return 0 ;;
   esac
