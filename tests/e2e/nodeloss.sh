@@ -375,7 +375,8 @@ respread kyverno "$KYVERNO" "Kyverno's admission controller, again"
 # replicas above were spread again in time in some of those runs: they saw it
 # only some of the time, this every time. On AWS the node is a new instance
 # with new pods: the baseline is zero, so a restart is a crash, and kube-proxy
-# and aws-node must be Ready. Its pods start with it, some of them after the
+# and aws-node must be Ready (the node's other DaemonSet pods are only
+# measured there). Its pods start with it, some of them after the
 # node is Ready, so for up to two minutes the drill waits for them to be there
 # and Ready before it reads what they restarted.
 if [ -n "$newnode" ]; then

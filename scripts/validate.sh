@@ -145,8 +145,9 @@
 #                 restart of aws-node or kube-proxy, a pod not Ready, no
 #                 aws-node, a baseline taken from the lost node and a count
 #                 that is no number are each refused; on kind the one
-#                 restart of a node started again is allowed and a second is
-#                 not), and tests/e2e/nodeloss.sh asks it on kind and on AWS
+#                 restart of a node started again is allowed, a second is
+#                 not, and every DaemonSet pod of the node is judged), and
+#                 tests/e2e/nodeloss.sh asks it on kind and on AWS
 #
 # With no arguments every check runs. tests/static/plants.tsv shows each
 # check the violation it exists for (tests/static/plant_violations.py).

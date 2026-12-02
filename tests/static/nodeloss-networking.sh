@@ -9,8 +9,9 @@
 # and what the rule must say of them.
 #
 #   A  AWS, a new instance, kube-proxy and aws-node Ready and never
-#      restarted: nothing to say (the control: the rule does not refuse
-#      everything)
+#      restarted: nothing to say, whatever the node's other DaemonSet pods
+#      (the EBS driver's) have restarted (the control: the rule does not
+#      refuse everything, and judges the two it was asked about)
 #   B  AWS, aws-node restarted once: refused. On kind that is the allowance;
 #      on a new instance it is a crash, and the first AWS run with this check
 #      is the one that tells which of the two the node group's nodes are
@@ -30,6 +31,9 @@
 #   K  kind, no kindnet pod: refused (the check once passed on a list with
 #      nothing in it)
 #   L  a mode the rule has no line for: refused, never passed
+#   N  kind, a DaemonSet pod beside kube-proxy and kindnet that restarted
+#      twice since the loss: refused, as every DaemonSet pod of a kind node
+#      was before AWS was asked
 #   M  the drill itself: tests/e2e/nodeloss.sh asks the rule on every mode,
 #      with the lost node's counts, and the comment above the call no longer
 #      says AWS goes unchecked
@@ -50,7 +54,7 @@ expect() {
   if [ "$got" = "$want" ]; then pass "$name: $text"; else fail "$name: $text (the rule said '${got:-nothing}', not '${want:-nothing}')"; fi
 }
 
-new_ok=$'kube-proxy-x7k2p 0 True\naws-node-9fh4d 0 True\nebs-csi-node-q2w3e 1 True'
+new_ok=$'kube-proxy-x7k2p 0 True\naws-node-9fh4d 0 True\nebs-csi-node-q2w3e 4 True'
 expect A "" "a new instance whose kube-proxy and aws-node are Ready and have never restarted passes" \
   aws "" "$new_ok"
 expect B "restarted aws-node-9fh4d" "aws-node restarted once on a new instance is a crash" \
@@ -76,6 +80,8 @@ expect K "missing -" "a kind node with no kindnet pod is refused" \
   kind "" 'kube-proxy-ab12c 1 True'
 expect L "unknown -" "a mode the rule has no line for is refused, not passed" \
   gcp "" "$new_ok"
+expect N "restarted node-exporter-zz9yx" "a third DaemonSet pod on a kind node that restarted twice is a crash too" \
+  kind $'kube-proxy-ab12c 0 True\nkindnet-cd34e 0 True\nnode-exporter-zz9yx 0 True' $'kube-proxy-ab12c 1 True\nkindnet-cd34e 1 True\nnode-exporter-zz9yx 2 True'
 
 # M: the drill asks the rule on every mode, with the lost node's counts, and
 # does not skip AWS. A rule nobody asks proves nothing.

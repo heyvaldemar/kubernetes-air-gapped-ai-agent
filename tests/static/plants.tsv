@@ -234,3 +234,5 @@
 "tests/e2e/nodeloss-networking.sh"	"if ! [[ \"$n\" =~ ^[0-9]+$ ]]; then"	"if false; then"	"nodeloss"	"a restart count that is no number, read as none"
 "tests/e2e/nodeloss.sh"	"if [ -n \"$newnode\" ]; then\n  now=\"$(node_restarts \"$newnode\")\""	"if [ -n \"$newnode\" ] && [ \"$MODE\" = kind ]; then\n  now=\"$(node_restarts \"$newnode\")\""	"nodeloss"	"a drill that looks at the new node's networking on kind alone, as it did until 2026-12-02"
 "tests/e2e/nodeloss.sh"	"done < <(networking_refusal \"$MODE\" \"$restarts_before\" \"$now\")"	"done < <(networking_refusal kind \"$restarts_before\" \"$now\")"	"nodeloss"	"a drill that holds an EKS node to the rule for kind"
+"tests/e2e/nodeloss-networking.sh"	"allowed=1; judge=all;"	"allowed=1; judge=required;"	"nodeloss"	"a kind check that no longer counts the restarts of a DaemonSet pod beside kube-proxy and kindnet"
+"tests/e2e/nodeloss-networking.sh"	"judge=required; need_ready=yes;"	"judge=all; need_ready=yes;"	"nodeloss"	"an AWS check that fails the run on the restarts of the node's other DaemonSet pods, the EBS driver's among them"

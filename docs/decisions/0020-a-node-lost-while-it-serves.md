@@ -90,14 +90,14 @@ Step 2 of the drill asked whether the node that came back started its own networ
 | | kind | AWS |
 |---|---|---|
 | What comes back | the same container, with its pods | a new instance, with new pods |
-| The pods | kube-proxy, kindnet | kube-proxy, aws-node |
+| The pods judged | every DaemonSet pod of the node, and kube-proxy and kindnet must be there | kube-proxy and aws-node, which must be there |
 | Baseline | the restarts each had before the loss | zero |
 | Allowed since | one more, which a started-again node makes for each container | none |
 | Ready | not asked | asked; the drill waits up to two minutes for the pods to be there and Ready, then reads their restarts |
 
-A pod that has restarted on an instance minutes old has crashed, and a node whose aws-node is not Ready is closed only because nothing on it can reach anything. The other DaemonSet pods on the node (the EBS driver's, say) are measured and not judged.
+A pod that has restarted on an instance minutes old has crashed, and a node whose aws-node is not Ready is closed only because nothing on it can reach anything. On AWS the node's other DaemonSet pods (the EBS driver's, say) are measured and not judged: the question is the network's, and a flaky driver is another one. On kind every DaemonSet pod is still judged, as it was.
 
-**Shown refusing.** Static check `nodeloss` runs the rule on lines made up for it, 13 cases and 9 plants (`tests/static/plants.tsv`): aws-node restarted once on a new instance, kube-proxy restarted three times, aws-node not Ready, no aws-node pod (a pod named aws-node-termination-handler is not one), a baseline taken from a pod of the same name on the lost node, a count that is no number, kind's one allowed restart and its second, no kindnet pod, a mode the rule has no line for, and a drill that asks on kind alone or asks the wrong rule.
+**Shown refusing.** Static check `nodeloss` runs the rule on lines made up for it, 14 cases and 11 plants (`tests/static/plants.tsv`): aws-node restarted once on a new instance, kube-proxy restarted three times, aws-node not Ready, no aws-node pod (a pod named aws-node-termination-handler is not one), a baseline taken from a pod of the same name on the lost node, a count that is no number, kind's one allowed restart and its second, a third DaemonSet pod on kind that crashes, no kindnet pod, a mode the rule has no line for, and a drill that asks on kind alone or asks the wrong rule.
 
 **What this does not claim.** No AWS run has asked yet. The zero is what a new instance is expected to show, not something one has measured. The first AWS run with the check decides whether it stands; if EKS's nodes restart aws-node once as they start, the check will say so by name and by count, and the record will say what that run measured before the allowance moves. Until a run has passed it, nothing here says AWS passes.
 
