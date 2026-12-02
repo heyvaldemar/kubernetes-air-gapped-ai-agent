@@ -658,5 +658,16 @@
   "event": "schedule",
   "path": "aks/46754022960-1",
   "run": 46754022960
+ },
+ {
+  "artifact_sha256": "7c09f56c46c789ef5fce45a0afe4ef301bad7911170224ac280d50560c9e3a16",
+  "attempt": 1,
+  "cloud": "aks",
+  "commit": "8de9896466df389106f8e078955a2b6410685475",
+  "conclusion": "success",
+  "created_at": "2026-12-02T14:22:46Z",
+  "event": "workflow_dispatch",
+  "path": "aks/46901882331-1",
+  "run": 46901882331
  }
 ]
