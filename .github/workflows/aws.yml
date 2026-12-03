@@ -182,7 +182,7 @@ jobs:
           df -h / | tail -1
 
       - name: Assume the creation role
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ vars.AWS_CREATE_ROLE_ARN }}
           role-session-name: airgap-${{ github.run_id }}
@@ -365,7 +365,7 @@ jobs:
       # same name, so Terraform sees the caller it saw before.
       - name: Assume the creation role again, for the GPU's part
         if: env.WITH_GPU == 'true'
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ vars.AWS_CREATE_ROLE_ARN }}
           role-session-name: airgap-${{ github.run_id }}
@@ -548,7 +548,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Assume the creation role
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ vars.AWS_CREATE_ROLE_ARN }}
           role-session-name: airgap-down-${{ github.run_id }}
