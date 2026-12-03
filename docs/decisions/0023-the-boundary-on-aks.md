@@ -123,3 +123,11 @@ Nothing in it holds a password or a key. The test proves to Azure who it is with
 ### On Azure, 2026-11-24, on the schedule
 
 - [45411463107](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/45411463107), the second scheduled run with the agent, on main at ff00561 and the first of them with azurerm 5.14.0 and azapi 2.14.0: all 106 checks passed, and the teardown found nothing left of it or of any earlier run. GitHub started it at 14:12 UTC, 10 h 35 min after the cron's 03:37. 0.87 h, about $0.28 at list prices. Cost Management counted CA$0.32, read by the sweep [46162005044](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/46162005044) on 2026-11-28: CA$0.20 the node, CA$0.07 the registry, CA$0.05 the network, and under a cent DNS and the disk. The whole subscription's November stood at CA$1.52 that day, all of it runs.
+
+### On Azure, 2026-12-01, on the schedule
+
+- [46754022960](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/46754022960), the third scheduled run with the agent in a row, on main at 8f7ec16 with azurerm 5.14.0 and azapi 2.14.0: all 106 checks passed, and the teardown found nothing left of it or of any earlier run. GitHub started it at 21:54 UTC, about 18 h after the cron's 03:37. 0.94 h, about $0.31 at list prices. Cost Management counted CA$0.35 for it, read by the next run's report: CA$0.22 the node, CA$0.08 the registry, CA$0.04 the network, under a cent DNS and the disk. The whole subscription's December stood at CA$0.35 that day.
+
+### On Azure, 2026-12-02, the boundary alone on azurerm 5.15.0
+
+- [46901882331](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/46901882331), by hand without the agent, on main at 8de9896, the first run with azurerm 5.15.0 (the pin bump 771d154 came after the run above): all 22 checks passed and nothing was left. 0.50 h, about $0.12 at list prices.
