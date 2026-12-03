@@ -17,8 +17,9 @@
 #      instance the node group launches in its place. Then the boundary,
 #      tried from a pod on that node with the node's own resolver: a node
 #      that comes back must come back closed. And the replicas spread over
-#      both nodes again, and on kind the node's own networking (kube-proxy,
-#      kindnet) started once and up since
+#      both nodes again, and the node's own networking (kube-proxy, and
+#      kindnet on kind or aws-node on AWS) started once and up since, which
+#      tests/e2e/nodeloss-networking.sh says what is
 #   3. a worker drained, the way maintenance and upgrades take a node: under
 #      the same traffic and the same admission probes, every request must be
 #      answered and admission must never stop, which is what the budgets and
@@ -32,6 +33,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STATE="$ROOT/.cache/airgap"
 # shellcheck source=scripts/inside.sh
 . "$ROOT/scripts/inside.sh"
+# shellcheck source=tests/e2e/nodeloss-networking.sh
+. "$ROOT/tests/e2e/nodeloss-networking.sh"
 MODE="${NODE_LOSS:-kind}"
 BUSYBOX="$(relocated "$(grep -E '^docker.io/library/busybox:' "$ROOT/airgap/images.txt")")"
 PY="$(relocated "$(grep -E '^docker.io/library/python:' "$ROOT/airgap/images.txt")")"
@@ -199,13 +202,15 @@ for p in json.load(sys.stdin)["items"]:
 }
 # node_restarts <node>: each kube-system pod a DaemonSet runs on the node (on
 # kind kube-proxy and kindnet, on EKS kube-proxy and aws-node: the node's own
-# networking) and its containers' restarts, "<pod> <restarts>" a line.
+# networking, with the node's other DaemonSets beside them), its containers'
+# restarts, and whether it is Ready, "<pod> <restarts> <True|False>" a line.
 node_restarts() {
   kubectl -n kube-system get pods --field-selector "spec.nodeName=$1" -o json | python3 -c '
 import json, sys
 for p in json.load(sys.stdin)["items"]:
     if any(o.get("kind") == "DaemonSet" for o in p["metadata"].get("ownerReferences") or []):
-        print(p["metadata"]["name"], sum(c.get("restartCount", 0) for c in p.get("status", {}).get("containerStatuses") or []))'
+        ready = [c["status"] for c in p.get("status", {}).get("conditions") or [] if c.get("type") == "Ready"]
+        print(p["metadata"]["name"], sum(c.get("restartCount", 0) for c in p.get("status", {}).get("containerStatuses") or []), ready[0] if ready else "False")'
 }
 ready_status() { kubectl get node "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null; }
 seconds_until() {  # seconds_until <limit> <command...>
@@ -361,24 +366,39 @@ respread inference "$LLAMA" "the model server, again"
 respread gateway "$PROXY" "the gateway's proxy, again"
 respread agentgateway-system "$CONTROLLER" "the gateway's controller, again"
 respread kyverno "$KYVERNO" "Kyverno's admission controller, again"
-# The node's own networking, started once and up since. A kind node started
-# again restarts each of its containers once; a second start is a crash.
-# Before scripts/kind-host.sh, kube-proxy on the node that came back failed
-# to start several times in each ubuntu-26.04 run whose cluster was looked
-# at ("too many open files"), and nothing on that node that needed a Service
-# was ready until it ran. The replicas above were spread again in time in
-# some of those runs: they saw it only some of the time, this every time.
-# On AWS the node is a new instance; no AWS run has had this check yet.
-if [ -n "$newnode" ] && [ "$MODE" = kind ]; then
+# The node's own networking, started once and up since
+# (tests/e2e/nodeloss-networking.sh). A kind node started again restarts each of
+# its containers once; a second start is a crash. Before scripts/kind-host.sh,
+# kube-proxy on the node that came back failed to start several times in each
+# ubuntu-26.04 run whose cluster was looked at ("too many open files"), and
+# nothing on that node that needed a Service was ready until it ran. The
+# replicas above were spread again in time in some of those runs: they saw it
+# only some of the time, this every time. On AWS the node is a new instance
+# with new pods: the baseline is zero, so a restart is a crash, and kube-proxy
+# and aws-node must be Ready (the node's other DaemonSet pods are only
+# measured there). Its pods start with it, some of them after the
+# node is Ready, so for up to two minutes the drill waits for them to be there
+# and Ready before it reads what they restarted.
+if [ -n "$newnode" ]; then
+  now="$(node_restarts "$newnode")"
+  if [ "$MODE" = aws ]; then
+    for _ in $(seq 1 24); do
+      waiting="$(networking_refusal "$MODE" "$restarts_before" "$now")"
+      grep -qE '^(missing|notready)' <<<"$waiting" || break
+      sleep 5; now="$(node_restarts "$newnode")"
+    done
+  fi
+  measure "the networking of $newnode, the pods a DaemonSet runs there and their restarts: $(awk '{printf "%s%s %s", sep, $1, $2; sep = ", "}' <<<"$now")"
   crashed=""
-  while read -r pod n; do
-    [ -n "$pod" ] || continue
-    b="$(awk -v p="$pod" '$1 == p {print $2}' <<<"$restarts_before")"
-    [ $((n - ${b:-0})) -le 1 ] \
-      || crashed+="$pod restarted $((n - ${b:-0})) times since the loss, the last stop: $(kubectl -n kube-system logs "$pod" --previous --tail=1 2>&1 | tail -c 160); "
-  done < <(node_restarts "$newnode")
-  if [ -z "$crashed" ]; then pass "the node that came back started its own networking once, and it stayed up ($(node_restarts "$newnode" | cut -d' ' -f1 | paste -sd, -))"
-  else fail "the node that came back: $crashed"; fi
+  while IFS=$'\t' read -r what pod text; do
+    [ -n "$what" ] || continue
+    crashed+="$pod $text"
+    if [ "$what" = restarted ]; then crashed+=", the last stop: $(kubectl -n kube-system logs "$pod" --previous --tail=1 2>&1 | tail -c 160)"; fi
+    crashed+="; "
+  done < <(networking_refusal "$MODE" "$restarts_before" "$now")
+  if [ -n "$crashed" ]; then fail "the node that came back: $crashed"
+  elif [ "$MODE" = aws ]; then pass "the node that came back, a new instance, has its own networking Ready with no restart ($(awk '$1 ~ /^(kube-proxy|aws-node)-/ {print $1}' <<<"$now" | paste -sd, -))"
+  else pass "the node that came back started its own networking once, and it stayed up ($(awk '$1 ~ /^(kube-proxy|kindnet)-/ {print $1}' <<<"$now" | paste -sd, -))"; fi
 fi
 
 step "3. a worker drained, the way maintenance takes it"

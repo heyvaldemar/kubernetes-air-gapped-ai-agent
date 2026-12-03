@@ -138,6 +138,16 @@
 #                 every script opens the one lock; a value that is not a
 #                 whole number above zero is refused, and so is a deadline
 #                 above six hours, which the people's tokens outlive by one
+#   nodeloss      the networking of the node that came back (ADR 20):
+#                 tests/e2e/nodeloss-networking.sh passes
+#                 tests/static/nodeloss-networking.sh on lines made up for
+#                 it (on AWS a new instance, whose baseline is zero: one
+#                 restart of aws-node or kube-proxy, a pod not Ready, no
+#                 aws-node, a baseline taken from the lost node and a count
+#                 that is no number are each refused; on kind the one
+#                 restart of a node started again is allowed, a second is
+#                 not, and every DaemonSet pod of the node is judged), and
+#                 tests/e2e/nodeloss.sh asks it on kind and on AWS
 #
 # With no arguments every check runs. tests/static/plants.tsv shows each
 # check the violation it exists for (tests/static/plant_violations.py).
@@ -1044,8 +1054,21 @@ check_params() {
   return "$ok"
 }
 
+check_nodeloss() {
+  local ok=0 out
+  # The node's own networking after a node is lost (ADR 20): what the drill
+  # asks of kube-proxy and kindnet on kind and of kube-proxy and aws-node on
+  # a new EKS instance, shown the cases it must refuse, and the drill shown
+  # to ask on both.
+  if ! out="$(bash tests/static/nodeloss-networking.sh 2>&1)"; then
+    echo "the node-loss networking rule failed: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
+  fi
+  [ "$ok" = 0 ] && echo "the node that came back must have kube-proxy and kindnet (kind) or aws-node (AWS) started once, and on AWS a new instance's baseline is zero and its pods Ready: $(grep -c '^PASS' <<<"$out") cases hold, and the drill asks on both"
+  return "$ok"
+}
+
 checks=("$@")
-[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws gpu gke aks mlbom results status params)
+[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws gpu gke aks mlbom results status params nodeloss)
 failed=()
 for c in "${checks[@]}"; do
   echo "-- $c"

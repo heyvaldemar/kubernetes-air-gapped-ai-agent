@@ -83,6 +83,26 @@ A terminated instance is not a crash. EC2 shuts it down, the node leaves the clu
 - **The fix.** `scripts/kind-host.sh` raises both limits to those values before every kind cluster CI makes (`e2e.yml`, `nodeloss.yml`) and in `make up`, reads them back, and fails when they did not take.
 - **The check that was weak.** Step 2's spread checks saw this in five runs of ten. In the others, and in 42499363556, where kube-proxy restarted 4 times, the replicas were ready on both nodes again before the deadline, and every check passed. Step 2 now also holds the node's own networking: on kind, each DaemonSet pod in kube-system on the node that came back restarted once, for the node's start, and no more. With the host's own limits, branch run [42502094507](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/42502094507) (the fix's commit without its step): "kube-proxy-ht57d restarted 5 times since the loss", last stop "too many open files", and every other check passed. With the fix, 42502092301: every check passed, kube-proxy and kindnet started once.
 
+## The node's own networking, on both, 2026-12-02
+
+Step 2 of the drill asked whether the node that came back started its own networking once and kept it, and asked on kind alone, where kube-proxy once failed to start on the node that came back (the ubuntu-26.04 section above). On AWS the comment in `tests/e2e/nodeloss.sh` said no run had had the check. It does now, and the rule is one file, `tests/e2e/nodeloss-networking.sh`, that the drill asks on both:
+
+| | kind | AWS |
+|---|---|---|
+| What comes back | the same container, with its pods | a new instance, with new pods |
+| The pods judged | every DaemonSet pod of the node, and kube-proxy and kindnet must be there | kube-proxy and aws-node, which must be there |
+| Baseline | the restarts each had before the loss | zero |
+| Allowed since | one more, which a started-again node makes for each container | none |
+| Ready | not asked | asked; the drill waits up to two minutes for the pods to be there and Ready, then reads their restarts |
+
+A pod that has restarted on an instance minutes old has crashed, and a node whose aws-node is not Ready is closed only because nothing on it can reach anything. On AWS the node's other DaemonSet pods (the EBS driver's, say) are measured and not judged: the question is the network's, and a flaky driver is another one. On kind every DaemonSet pod is still judged, as it was.
+
+**Shown refusing.** Static check `nodeloss` runs the rule on lines made up for it, 14 cases and 11 plants (`tests/static/plants.tsv`): aws-node restarted once on a new instance, kube-proxy restarted three times, aws-node not Ready, no aws-node pod (a pod named aws-node-termination-handler is not one), a baseline taken from a pod of the same name on the lost node, a count that is no number, kind's one allowed restart and its second, a third DaemonSet pod on kind that crashes, no kindnet pod, a mode the rule has no line for, and a drill that asks on kind alone or asks the wrong rule.
+
+Seen on a real node, on kind, 2026-12-02: the drill on the pull request's head ([46918205876](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/46918205876), 2c2c613) passed 25 of 25 checks, the node that came back with kindnet and kube-proxy at one restart each. The same drill with kind given AWS's allowance of none, on a branch that was never merged (fe95a20), failed [46918219033](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/46918219033) on that check alone, 24 of 25 passing, naming kindnet-czjzb and kube-proxy-fjcgk, each restarted once since the loss, with the last line of what each logged before it stopped.
+
+**What this does not claim.** No AWS run has asked yet. The zero is what a new instance is expected to show, not something one has measured. The first AWS run with the check decides whether it stands; if EKS's nodes restart aws-node once as they start, the check will say so by name and by count, and the record will say what that run measured before the allowance moves. Until a run has passed it, nothing here says AWS passes.
+
 ## Consequences
 
 - One more job in the daily e2e, about 30 minutes on a runner with three kind nodes.
