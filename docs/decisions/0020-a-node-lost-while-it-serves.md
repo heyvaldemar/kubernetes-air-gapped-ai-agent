@@ -101,7 +101,9 @@ A pod that has restarted on an instance minutes old has crashed, and a node whos
 
 Seen on a real node, on kind, 2026-12-02: the drill on the pull request's head ([46918205876](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/46918205876), 2c2c613) passed 25 of 25 checks, the node that came back with kindnet and kube-proxy at one restart each. The same drill with kind given AWS's allowance of none, on a branch that was never merged (fe95a20), failed [46918219033](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/46918219033) on that check alone, 24 of 25 passing, naming kindnet-czjzb and kube-proxy-fjcgk, each restarted once since the loss, with the last line of what each logged before it stopped.
 
-**What this does not claim.** No AWS run has asked yet. The zero is what a new instance is expected to show, not something one has measured. The first AWS run with the check decides whether it stands; if EKS's nodes restart aws-node once as they start, the check will say so by name and by count, and the record will say what that run measured before the allowance moves. Until a run has passed it, nothing here says AWS passes.
+Seen on AWS, 2026-12-03: the first AWS run with the check, by hand from main at a09544a with `ha: true` ([47166029051](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/47166029051)), passed it. The node group's new instance was ready 233 s after the loss, and its kube-proxy and aws-node were Ready with no restart; the EBS driver's pod and the Pod Identity agent's, which the check measures and does not judge, had none either. No check of the run failed, nothing was left behind, and the run cost about $0.74 for 1.19 h (its cost table).
+
+**What this does not claim.** One AWS run has asked, and the zero stood in it: that is a measurement, not a guarantee for the next node EKS launches. The allowance stays at none. If a later run's new instance restarts aws-node once as it starts, the check will say so by name and by count, and the record will say what that run measured before the allowance moves.
 
 ## Consequences
 
