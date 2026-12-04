@@ -691,5 +691,16 @@
   "event": "schedule",
   "path": "aws/47260335924-1",
   "run": 47260335924
+ },
+ {
+  "artifact_sha256": "345da389f2677a19663b554596062960892d4b740604fa63dde50789cf182462",
+  "attempt": 1,
+  "cloud": "gke",
+  "commit": "6ac30e373f8da4d347566a001cc2548470359378",
+  "conclusion": "success",
+  "created_at": "2026-12-04T13:46:46Z",
+  "event": "schedule",
+  "path": "gke/47347118127-1",
+  "run": 47347118127
  }
 ]
