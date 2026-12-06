@@ -55,13 +55,14 @@ CPU_NODE="${NODE_TYPE:-m7i.xlarge}" GPU_NODE="${GPU_TYPE:-g6.xlarge}"
 price() { case "$1" in m7i.large) echo 0.1008 ;; m7i.xlarge) echo 0.2016 ;; g6.xlarge) echo 0.8048 ;; g6.2xlarge) echo 0.9776 ;; g5.xlarge) echo 1.006 ;; esac; }
 # card <instance type> <the GPU nvidia-smi names>: what the run's results
 # call the card, or a refusal when the GPU is not the one that type carries.
-# The A10G is the fallback, on a node EC2 made when it had no L4 for the
-# node group (ADR 19, 2026-11-09); its numbers are named as the A10G's and
-# never put in a row with the L4's.
+# The A10G is the weekly run's card, on a node EC2 made when it had no L4 for
+# the node group, which asks for the L4 first (ADR 19, 2026-11-09 and
+# 2026-12-06); its numbers are named as the A10G's and never put in a row with
+# the L4's.
 card() {
   case "$1:$2" in
     "g6.xlarge:NVIDIA L4" | "g6.2xlarge:NVIDIA L4") echo "NVIDIA L4 ($1)" ;;
-    "g5.xlarge:NVIDIA A10G") echo "NVIDIA A10G (g5.xlarge), the fallback when EC2 has no L4" ;;
+    "g5.xlarge:NVIDIA A10G") echo "NVIDIA A10G (g5.xlarge)" ;;
     *) echo "the GPU node is a ${1:-node of no type} and its GPU says '${2:-nothing}': not a card this run knows" >&2; return 1 ;;
   esac
 }

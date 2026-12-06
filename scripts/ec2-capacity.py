@@ -163,7 +163,7 @@ def cmd_launches(d, got_type=None, got_zone=None):
         before = refused_words(pools)
         n = sum(n for (_, _, o), n in pools if o.startswith("refused"))
         line = "GPU node: %s in %s (%s)" % (got_type, got_zone, (
-            "after %d launch(es) EC2 refused: %s" % (n, before) if n else "the first launch asked, none refused"))
+            "after %d launch(es) the group's list holds as refused by EC2: %s" % (n, before) if n else "the first launch asked, none in the group's list"))
         print("== " + line)
         results_line(line)
         summary("%s, of the zones %s.\n" % (line, ", ".join(zones) or "?"))

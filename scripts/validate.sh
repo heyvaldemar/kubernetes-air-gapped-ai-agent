@@ -622,7 +622,7 @@ PY
     [ "$got" = "$want" ] || { echo "gpu.sh card $t '$n' says '$got', not '$want'"; ok=1; }
   done <<'CARDS'
 g6.xlarge|NVIDIA L4|NVIDIA L4 (g6.xlarge)
-g5.xlarge|NVIDIA A10G|NVIDIA A10G (g5.xlarge), the fallback when EC2 has no L4
+g5.xlarge|NVIDIA A10G|NVIDIA A10G (g5.xlarge)
 g6.xlarge|NVIDIA A10G|REFUSED
 g5.xlarge|NVIDIA L4|REFUSED
 g5.xlarge||REFUSED
@@ -674,6 +674,9 @@ if "continue-on-error" in wf:
     bad.append("every step's failure the run's own")
 if "needs.up.outputs.gpu_node != 'none' &&" not in wf.partition("\n  down:\n")[2]:
     bad.append("a cost table with no GPU node when EC2 gave none")
+down = wf.partition("\n  down:\n")[2]
+if '        run: ./scripts/aws.sh refused 4 | tee -a "$GITHUB_STEP_SUMMARY" || true\n' not in down or "      - name: What EC2 refused to launch while the run ran\n" not in down:
+    bad.append("what EC2 refused read from CloudTrail after the destroy, for the run's own hours")
 if bad:
     print("the AWS run with no GPU to be had: not " + "; not ".join(bad)); sys.exit(1)
 PY

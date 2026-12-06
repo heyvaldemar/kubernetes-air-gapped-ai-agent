@@ -600,3 +600,12 @@ jobs:
           GPU_TYPE: ${{ needs.up.outputs.gpu_started != '' && needs.up.outputs.gpu_node != 'none' && (needs.up.outputs.gpu_type || 'g6.xlarge') || '' }}
           GPU_NODE: ${{ needs.up.outputs.gpu_node }}
         run: ./scripts/aws.sh cost | tee -a "$GITHUB_STEP_SUMMARY" || true
+
+      # CloudTrail delivers some minutes late, so it is read here, after the
+      # destroy, for the run's own hours: a launch the node group's list does
+      # not hold, because its Auto Scaling group absorbed the refusal inside
+      # one activity, is named here (ADR 19, 2026-12-06). For the record, on
+      # the run's page: never a gate.
+      - name: What EC2 refused to launch while the run ran
+        if: always() && needs.up.outputs.started != ''
+        run: ./scripts/aws.sh refused 4 | tee -a "$GITHUB_STEP_SUMMARY" || true

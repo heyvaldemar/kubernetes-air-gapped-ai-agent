@@ -26,7 +26,10 @@
 #   refused [hours]  every launch EC2 refused in the account in the last
 #            hours (192, a week and the day a schedule may slip), by day,
 #            zone, type and reason, from CloudTrail: for the record, never a
-#            gate (ADR 19, 2026-11-11)
+#            gate (ADR 19, 2026-11-11). The run reads it twice: before it
+#            starts, for the week before, and after the destroy, for its own
+#            hours, when CloudTrail has caught up with the GPU's minutes
+#            (ADR 19, 2026-12-06)
 #   launches [type zone]  the GPU node group as EKS sees it, and its Auto
 #            Scaling group's launch attempts by zone and type, kept under
 #            $EC2_DIR; with the type and zone of the node the run

@@ -57,7 +57,7 @@
 "aws/nodes.tf"	"resource \"aws_eks_node_group\" \"gpu\" {\n  count           = var.gpu ? 1 : 0"	"resource \"aws_eks_node_group\" \"gpu\" {\n  count           = 1"	"aws"	"a GPU node on every run, asked for or not"
 "aws/variables.tf"	"contains([\"g6.xlarge\", \"g6.2xlarge\", \"g5.xlarge\"], t)"	"true"	"aws"	"a GPU instance beyond the account's quota and the cost table"
 "aws/nodes.tf"	"  instance_types  = var.gpu_instance_types\n"	"  instance_types  = [var.gpu_instance_types[0]]\n"	"aws"	"a GPU node group with no second type when EC2 has no L4"
-"scripts/gpu.sh"	"    \"g5.xlarge:NVIDIA A10G\") echo \"NVIDIA A10G (g5.xlarge), the fallback when EC2 has no L4\" ;;\n"	"    \"g5.xlarge:NVIDIA A10G\") echo \"NVIDIA L4 (g5.xlarge)\" ;;\n"	"aws"	"an A10G named as an L4"
+"scripts/gpu.sh"	"    \"g5.xlarge:NVIDIA A10G\") echo \"NVIDIA A10G (g5.xlarge)\" ;;\n"	"    \"g5.xlarge:NVIDIA A10G\") echo \"NVIDIA L4 (g5.xlarge)\" ;;\n"	"aws"	"an A10G named as an L4"
 "scripts/gpu.sh"	"    \"g6.xlarge:NVIDIA L4\" | \"g6.2xlarge:NVIDIA L4\") echo \"NVIDIA L4 ($1)\" ;;\n"	"    \"g6.xlarge:NVIDIA L4\" | \"g6.2xlarge:NVIDIA L4\" | \"g6.xlarge:NVIDIA A10G\") echo \"NVIDIA L4 ($1)\" ;;\n"	"aws"	"a GPU node whose GPU is not the one its type carries, measured as if it were"
 "airgap/images-gpu.txt"	"ghcr.io/ggml-org/llama.cpp:server-cuda-b11429@sha256:a863a2d1dc2cbc5326c995ae380eec9c57f37a7e1cac944f0c6f43e4e9afff23\n"	""	"boundary"	"the GPU server's image left out of the boundary"
 "manifests/gpu/measure.yaml"	"          podSelector:\n            matchLabels:\n              app.kubernetes.io/name: capacity\n"	""	"boundary"	"a door into inference for any pod in the measurement's namespace"
@@ -236,3 +236,4 @@
 "tests/e2e/nodeloss.sh"	"done < <(networking_refusal \"$MODE\" \"$restarts_before\" \"$now\")"	"done < <(networking_refusal kind \"$restarts_before\" \"$now\")"	"nodeloss"	"a drill that holds an EKS node to the rule for kind"
 "tests/e2e/nodeloss-networking.sh"	"allowed=1; judge=all;"	"allowed=1; judge=required;"	"nodeloss"	"a kind check that no longer counts the restarts of a DaemonSet pod beside kube-proxy and kindnet"
 "tests/e2e/nodeloss-networking.sh"	"judge=required; need_ready=yes;"	"judge=all; need_ready=yes;"	"nodeloss"	"an AWS check that fails the run on the restarts of the node's other DaemonSet pods, the EBS driver's among them"
+".github/workflows/aws.yml"	"        run: ./scripts/aws.sh refused 4 | tee -a \"$GITHUB_STEP_SUMMARY\" || true\n"	"        run: ./scripts/aws.sh refused 4 > /dev/null || true\n"	"gpu"	"a run that reads CloudTrail after the destroy and shows nothing of it"

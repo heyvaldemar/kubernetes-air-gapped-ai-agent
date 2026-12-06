@@ -297,7 +297,7 @@ world M; nodegroup ACTIVE
 refused_in 53 us-east-1a g6.xlarge; refused_in 54 us-east-1b g6.xlarge; activity 55 us-east-1c Successful
 aws_sh workflow_dispatch launches g6.xlarge us-east-1c
 if [ "$(rc)" = 0 ] && said "us-east-1a   g6.xlarge   refused, InsufficientInstanceCapacity x1" && said "us-east-1c   g6.xlarge   launched x1" \
-  && [ "$(measured)" = "1 GPU node: g6.xlarge in us-east-1c (after 2 launch(es) EC2 refused: us-east-1a g6.xlarge x1, us-east-1b g6.xlarge x1)" ]; then
+  && [ "$(measured)" = "1 GPU node: g6.xlarge in us-east-1c (after 2 launch(es) the group's list holds as refused by EC2: us-east-1a g6.xlarge x1, us-east-1b g6.xlarge x1)" ]; then
   pass "M: the node EC2 gave is named by type and zone in the results, with the launches refused before it"
 else fail "M: launches did not name the node and what was refused before it (rc $(rc), results '$(measured)'): $(why)"; fi
 
