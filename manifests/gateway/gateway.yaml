@@ -83,11 +83,13 @@ spec:
 # server's discovery document, so the gateway checks a token without fetching
 # anything. The token stops here: the gateway removes it before the request
 # goes on. The limit is keyed on the token's subject, never on a header the
-# caller writes. The agent's 100 a minute is about twice its busiest minute
-# in the evals, 50 answers from a model outside and 49 from one inside, and
-# its 100,000 tokens about twice its busiest 50,986, both counted by the
-# harness (docs/decisions/0011-the-gateway-knows-who-is-calling.md,
-# 0012-a-token-budget-per-caller.md). A token budget is
+# caller writes. The agent's 100 a minute is 1.85 times its busiest minute
+# in the evals under that limit, 54 answers from a model outside (run
+# 39476144885; 49 from one inside), and its 100,000 tokens 1.84 times the
+# busiest 54,410, both counted by the harness (docs/decisions/0011-the-gateway-
+# knows-who-is-calling.md, 0012-a-token-budget-per-caller.md, 0014, amended
+# 2026-11-15, and these lines 2026-12-05: the 50 and 50,986 they once named
+# were the minute under the old limits). A token budget is
 # settled once an answer is complete, so the request that crosses it is
 # served and the next one is refused.
 apiVersion: agentgateway.dev/v1alpha1
