@@ -702,5 +702,16 @@
   "event": "schedule",
   "path": "gke/47347118127-1",
   "run": 47347118127
+ },
+ {
+  "artifact_sha256": "1076cb922ed2dc943e82f37ad51c136ecd6c852f1bffc3f8790b6b48c1460c10",
+  "attempt": 1,
+  "cloud": "aks",
+  "commit": "5ac6c804df64ad10900c3041cdbb52c92a5c7814",
+  "conclusion": "success",
+  "created_at": "2026-12-08T14:50:25Z",
+  "event": "schedule",
+  "path": "aks/48086196034-1",
+  "run": 48086196034
  }
 ]
