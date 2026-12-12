@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "label": "aws \u00b7 the port-forward at concurrency 8", "message": "639.2 calls a minute, p50 0.76 s, against 831.8 and 0.56 s from inside the cluster", "color": "blue"}
