@@ -1,6 +1,6 @@
 # 26. The agent starts behind a gate on kind, and the API server is what the gate waits on
 
-- Status: accepted on kind, 2026-12-01; the cloud legs wait (below)
+- Status: accepted on kind, 2026-12-01; on EKS the first instant measured and the gate chosen, 2026-12-15, its API server half there still to come; GKE and AKS wait (below)
 - Date: 2026-12-01
 
 ## Context
@@ -32,12 +32,12 @@ The gate's API server half is off on AWS, GKE and AKS, and the reason is the sam
 Next, each its own change, none done here:
 
 - **A t=0 probe on each cloud**, the step 13 pod, run from `aws.sh`, `gke.sh` and `aks.sh` on the owners' schedules (on AKS with the metadata service as the second target, [ADR 23](0023-the-boundary-on-aks.md)). Their results decide whether `GATE_API_SERVER` is on there.
-- **EKS.** Built on 2026-12-15, in the section below. The VPC CNI runs in `standard` mode, which AWS documents as default-allow for a new pod until the node agent has applied its policies ([amazon-vpc-cni-k8s README v1.23.3](https://github.com/aws/amazon-vpc-cni-k8s/blob/v1.23.3/README.md), `NETWORK_POLICY_ENFORCING_MODE`). `strict` starts a pod with default deny, and needs a policy for every pod that is not on the host network, so it is a larger change. Until then the gate is the control on EKS, and the probe above is what shows whether it holds.
+- **EKS.** Built and measured on 2026-12-15, in the section below: in `standard` every pod new to its node was open for about a second, and in `strict` none was. The VPC CNI runs in `standard` mode, which AWS documents as default-allow for a new pod until the node agent has applied its policies ([amazon-vpc-cni-k8s README v1.23.3](https://github.com/aws/amazon-vpc-cni-k8s/blob/v1.23.3/README.md), `NETWORK_POLICY_ENFORCING_MODE`). `strict` starts a pod with default deny, and needs a policy for every pod that is not on the host network, so it is a larger change, and it is not made. The gate is the control on EKS, and turning its API server half on there, with the probe above run from the `agents` namespace, is the next change.
 - **GKE and AKS.** Dataplane V2 and managed Cilium are unmeasured at a pod's first instant. Cilium 1.20.4 held from the first millisecond on kind, which does not carry over to a managed build.
 
 ## On EKS: the first instant measured, and strict mode held, 2026-12-15
 
-The EKS item above, built. No run has measured it yet: the AWS workflow runs on main only ([ADR 18](0018-the-boundary-on-aws.md)), the first run that reached the measure could not start it (below), and the numbers are written here when a run has them.
+The EKS item above, built and measured. The AWS workflow runs on main only ([ADR 18](0018-the-boundary-on-aws.md)), so the numbers are from main: the first run that reached the measure could not start it, and the next one measured both modes (both below).
 
 **What AWS documents** (the EKS user guide, [Restrict Pod network traffic with Kubernetes network policies](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy-configure.html), and the VPC CNI's [README at v1.23.3](https://github.com/aws/amazon-vpc-cni-k8s/blob/v1.23.3/README.md), `NETWORK_POLICY_ENFORCING_MODE`; read 2026-12-15):
 
@@ -65,6 +65,16 @@ The EKS item above, built. No run has measured it yet: the AWS workflow runs on 
 
 `tests/e2e/first_instant.py` reads the pods' logs. Static check `firstinstant` shows it the logs it must not pass (30 cases, 22 plants), and holds the workflow to those three steps, their order and a limit of its own on each of the two; check `aws` holds the mode in Terraform's tests, with 3 more plants.
 
+**What a run measured** ([run 49652174690](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/49652174690), 2026-12-15, by hand from main at 4909719, 112 of 112 checks; every try of every pod is in the run's results, kept signed on the [`cloud-results`](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/tree/cloud-results/aws/49652174690-1) branch):
+
+- **Standard: every new pod was open for about a second.** 8 of 8 pods new to their node got answers from all three things their policy refuses: the API server (the last answer 1,030 ms after the pod's process started), a pod in kube-system (1,020 ms) and a VPC endpoint (1,010 ms). The second was the same in every pod: each target answered 19 or 20 tries, the last between 1,000 and 1,030 ms, and the first try that got nothing began between 1,050 and 1,080 ms. The run does not say why it is a second.
+- **Standard: a pod named like one still running got nothing.** 0 of 3, from their first try, while the canary answered them at once. The pod they are named like was itself new to its node and had the same second as the eight, its last answer at 1,040 ms; it is not counted among them. So the window belongs to the first pod of its kind on a node, as AWS's account of the rules says, and a replica that lands beside a running one starts closed.
+- **Standard: the probe saw the first instant.** The canary, the one door the policies allow, first answered a median of 0 ms after a pod's process started and 10 ms at the latest, for 11 of 11 pods, and a new pod with no policy got every answer on its first try.
+- **Strict: no new pod got out.** None of 8 pods new to their node got an answer from the API server, a pod in kube-system or a VPC endpoint, in 162 tries from their first instant, and none of 3 named like a running pod, in 60 tries. The same pods, asked the same way minutes earlier in standard, are what a failure of this check looks like.
+- **Strict: a pod waits for what it is allowed.** The canary first answered a median of 1,050 ms after a pod's process started and 2,110 ms at the latest, for 11 of 11 pods. A try that gets no answer takes a second, so the measure says which try was the first to be answered and not the instant the door opened: the first try got nothing in all eight new pods, the second was answered in seven of them and the third in one. The three named like a running pod were answered on their first try.
+- **Strict: a pod with no policy reaches nothing.** A new pod in a namespace with no policy got 0 answers in 28 tries, the canary among them. That is what the mode asks of every pod off the host network, as AWS documents it.
+- **What it adds to a run.** The standard step took 3 min 28 s and the strict step 3 min 51 s, the second apply and the restart of the nodes' agents included.
+
 **The first run that reached the measure could not start it** ([run 49629360411](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/49629360411), 2026-12-15, by hand from main at bd1ac79). The standard step then stood before the evals. The script was in git with mode 100644, the workflow starts it by its path, and the kernel refused it: "Permission denied", exit 126. Nothing was measured. The 41 checks before the step passed, the endpoint checks of [ADR 27](0027-what-may-be-asked-through-each-vpc-endpoint.md) among them, and the destroy left nothing; the evals, the Vault drills, the game day and strict were skipped behind it. The script had been read and held by static checks, and never started. What changed:
 
 - **The script is executable, and a check reads modes.** Static check `runnable` holds every script that a workflow, the Makefile or another script runs by its path to being there and executable (15 trees made up for it, 5 plants). No check read a file's mode before.
@@ -81,19 +91,24 @@ The EKS item above, built. No run has measured it yet: the AWS workflow runs on 
   - Strict with no canary left by standard made one, which the mode itself closes. It fails at once now.
   - A window in standard that outlasts the seven seconds was given as its length. It is said to have outlasted the asking.
   - The creation role may update an add-on in place, which no earlier step had asked of it: the role is AdministratorAccess under guardrails that deny no EKS action (`aws-eks-reference-platform`, `terraform/bootstrap-aws/main.tf` at 9f31b04).
-- **What the read could not settle, and a run will:** that the API server and CoreDNS's metrics port answer a plain request on EKS as they do on kind, how long the add-on's update takes, and whether a pod with no policy that was running before the change stays open after it. The agent's source says it does when the add-on's version does not change, and `aws/cluster.tf` sets none.
+- **What the read could not settle, and the run above did:**
+  - The API server and CoreDNS's metrics port answer a plain request on EKS as they do on kind: a pod that no policy selects got an answer from each, and from a VPC endpoint, on its first try.
+  - The add-on's update is short: 48 seconds of the node's clock lie between the last try of standard and the first of strict, the second apply and the restart of the nodes' agents among them.
+  - A pod with no policy that was running before the change stays open after it, as the agent's source said: the canary, made in standard, still got its answers from the API server, CoreDNS and the VPC endpoint when it was asked in strict. Turning the mode closes no pod that runs; a pod made after it with no policy starts closed and stays closed.
 
-**What the numbers decide.** Three ways to close the window for the agent on EKS, for the maintainer to choose between once a run has measured it:
+**What the numbers decided.** There were three ways to close the window for the agent on EKS. On 2026-12-15, with the run above, the maintainer chose:
 
-- **The gate, with its API server half on.** The agent already starts behind an init container that waits for the MCP server ([above](#decision)). On EKS it could also wait for the API server's silence, as on kind, if a pod made from the agents' Job is shown refused the API server there. That is one more probe, from the `agents` namespace, and no change to the cluster.
-- **Strict for the whole cluster.** A policy for every pod off the host network: CoreDNS, the EBS CSI driver, Kyverno's controllers, the gateway, and each namespace the checks make. The window is then closed for every workload, with or without a gate, at the price of those policies and of a wait at every pod's start that the strict step measures.
-- **Standard, and the window stated.** What AWS ships. The README would say how long a new pod is open and that the agent's own gate is what covers it.
+- **The gate, with its API server half on: chosen for the agent.** The agent already starts behind an init container that waits for the MCP server ([above](#decision)). On EKS it will also wait for the API server's silence, as on kind, so that it does not start until its policy holds, and the cluster does not change. It is its own change, after this one, and it brings the probe it rests on: a pod made from the agents' Job, shown refused the API server on EKS, since the run above measured a namespace made for it and not `agents`. Until that change is merged the gate on EKS waits for the MCP server alone.
+- **Standard, and the window stated: for every other workload.** It is what AWS ships and what this cluster runs. A pod that is the first of its kind on a node is open for about a second before its policies hold (above), and a workload with no gate of its own has that second. What it can reach then is what the run's pods reached, the API server, pods in kube-system and the VPC's endpoints, and not the internet: the VPC has no internet gateway and no NAT ([ADR 18](0018-the-boundary-on-aws.md)).
+- **Strict for the whole cluster: not taken.** It closed the window for every new pod in the run, with or without a gate. Its price was measured in the same run: a pod waits up to a second, and one of eight up to two, for what its policy allows, and every pod off the host network needs a policy (CoreDNS, the EBS CSI driver, Kyverno's controllers, the gateway, and each namespace the checks make), without which a pod made after the turn reaches nothing. The strict step stays in every AWS run, so the mode remains an alternative that is shown to hold: a run fails if a new pod gets out in it.
 
 ## Consequences
 
 - Every evals run on kind starts up to about a second later, a median of 606 ms in the measurement, and fails after 60 seconds if the policy never takes hold.
 - A workload written without the gate still gets the window, and admission does not require the gate. Making admission require it is a separate decision.
-- On the clouds the first instant remains unmeasured and its gate is half a gate.
+- On EKS the first instant is measured on every run, for about seven minutes of the cluster (3 min 28 s and 3 min 51 s in the first run that had both steps), and the agent's gate there is half a gate until its API server half is turned on.
+- A workload on EKS with no gate of its own has about a second in which its policies do not hold. This repository states that second and does not close it.
+- On GKE and AKS the first instant remains unmeasured and the gate is half a gate.
 
 ## Alternatives
 
@@ -104,4 +119,4 @@ The EKS item above, built. No run has measured it yet: the AWS workflow runs on 
 
 ## How to explain this to a customer
 
-On a laptop cluster the network rules reach a new workload about a second after it starts, so for that second it can talk to things the rules are meant to shut. The agent here does not start until its own rules have taken hold: it waits at the door until it can reach its tool and cannot reach the cluster's control plane, and it fails if that never happens. The same wait is checked by starting a pod that asks for everything at once, and the check was shown to fail when the wait is removed. On the clouds the same second is not yet measured, and until it is, we say that.
+On a laptop cluster the network rules reach a new workload about a second after it starts, so for that second it can talk to things the rules are meant to shut. The agent here does not start until its own rules have taken hold: it waits at the door until it can reach its tool and cannot reach the cluster's control plane, and it fails if that never happens. The same wait is checked by starting a pod that asks for everything at once, and the check was shown to fail when the wait is removed. On AWS the same second is measured on every weekly run. With AWS's default setting a new workload could reach what its rules shut for about a second. With AWS's stricter setting it could not, at the price of a rule for every workload in the cluster and a wait of a second or two at each start. We keep the default, the agent's wait at the door is the next change there, and we say plainly that a workload with no such wait has that second. On Google Cloud and Azure it is not yet measured, and until it is, we say that.
