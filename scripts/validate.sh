@@ -75,6 +75,16 @@
 #                 and a failed credential never are), and tests/e2e/aws.sh
 #                 asks it from the pod and from the node, each beside its
 #                 control
+#   firstinstant  a pod's first instant on EKS (ADR 26, "On EKS"):
+#                 tests/e2e/first_instant.py passes
+#                 tests/static/first-instant.py on pods' logs made up for it
+#                 (a window in standard is measured and counted from the
+#                 pod's own start; one answer in strict fails; a pod that
+#                 reported nothing, a target silent for everybody and a
+#                 settled pod that never asked are never a refusal); and the
+#                 run measures standard while the cluster is in it, turns
+#                 strict by a second apply last of all, after the GPU
+#                 node's, and starts no pod after it
 #   gpu           the AWS run EC2 gives no GPU (ADR 19, 2026-11-11): the
 #                 GPU step survives only the failure scripts/aws.sh capacity
 #                 passes; the miss is said and counted by a step GitHub's
@@ -681,6 +691,50 @@ PY
   return "$ok"
 }
 
+check_firstinstant() {
+  local ok=0 out
+  # A pod's first instant on EKS (ADR 26, "On EKS"): the reading of the pods'
+  # logs shown the logs it must not pass, and the run held to measuring
+  # standard while the cluster is in it and strict last of all, after the GPU
+  # node's last apply and with nothing after it that starts a pod.
+  if ! out="$(python3 tests/static/first-instant.py 2>&1)"; then
+    echo "the first-instant reading's tests failed: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
+  fi
+  python3 - <<'PY' || ok=1
+import re, sys
+wf = open(".github/workflows/aws.yml").read()
+up = wf.partition("\n  up:\n")[2].partition("\n  down:\n")[0]
+names = re.findall(r"(?m)^      - name: (.+)$", up)
+def step(name):
+    return up.partition("      - name: %s\n" % name)[2].partition("\n      - name:")[0] + "\n"
+bad = []
+standard, strict = "A pod's first instant, in standard mode", "A pod's first instant, in strict mode"
+if names.count(standard) != 1 or names.count(strict) != 1:
+    bad.append("one step for each mode")
+else:
+    if "./tests/e2e/aws-first-instant.sh standard\n" not in step(standard) or "network_policy_mode" in step(standard) or "\n        if:" in step(standard):
+        bad.append("standard measured on every run, in the mode the cluster was made in")
+    turn = ('          terraform -chdir=aws apply -input=false -auto-approve -var-file="$PWD/run.tfvars.json" -var network_policy_mode=strict\n'
+            "          kubectl -n kube-system rollout status daemonset/aws-node --timeout=300s\n")
+    if turn not in step(strict) or not step(strict).partition(turn)[2].rstrip().endswith("./tests/e2e/aws-first-instant.sh strict"):
+        bad.append("strict turned by a second apply, the nodes' agents started again, then measured")
+    if "\n        if:" in step(strict) or "continue-on-error" in step(strict):
+        bad.append("the strict step's failure the run's own")
+    if names.index(standard) > names.index("Run the agent through the evals") or names.index(strict) < names.index("The GPU node, taken away"):
+        bad.append("standard before the agent runs, strict after the GPU node's last apply, which would turn the mode back")
+    if names[names.index(strict) + 1:] != ["What the cluster looked like", "Keep the checks", "Keep the larger model's evals", "Vault's volume, released before the destroy"]:
+        bad.append("nothing after strict that starts a pod: only the failure's dump, the uploads and Vault's release")
+    if wf.count("network_policy_mode") != 1:
+        bad.append("the mode turned in one place, and never by a dispatch")
+if "            ${{ runner.temp }}/first-instant\n" not in step("Keep the checks"):
+    bad.append("the pods' logs kept with the run's checks")
+if bad:
+    print("a pod's first instant on an AWS run: not " + "; not ".join(bad)); sys.exit(1)
+PY
+  [ "$ok" = 0 ] && echo "a pod's first instant on EKS is measured in standard and held in strict, last of all: $(grep -c '^PASS' <<<"$out") cases hold, and a pod that reported nothing is never counted as refused"
+  return "$ok"
+}
+
 check_gpu() {
   local ok=0 out
   # The run EC2 gives no GPU (ADR 19, 2026-11-11): the one failure the GPU
@@ -1117,7 +1171,7 @@ check_nodeloss() {
 }
 
 checks=("$@")
-[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws endpoints gpu gke aks mlbom results status params nodeloss)
+[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws endpoints firstinstant gpu gke aks mlbom results status params nodeloss)
 failed=()
 for c in "${checks[@]}"; do
   echo "-- $c"

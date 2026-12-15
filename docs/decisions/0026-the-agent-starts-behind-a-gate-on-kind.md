@@ -32,8 +32,42 @@ The gate's API server half is off on AWS, GKE and AKS, and the reason is the sam
 Next, each its own change, none done here:
 
 - **A t=0 probe on each cloud**, the step 13 pod, run from `aws.sh`, `gke.sh` and `aks.sh` on the owners' schedules (on AKS with the metadata service as the second target, [ADR 23](0023-the-boundary-on-aks.md)). Their results decide whether `GATE_API_SERVER` is on there.
-- **EKS.** The VPC CNI runs in `standard` mode, which AWS documents as default-allow for a new pod until the node agent has applied its policies ([amazon-vpc-cni-k8s README v1.23.3](https://github.com/aws/amazon-vpc-cni-k8s/blob/v1.23.3/README.md), `NETWORK_POLICY_ENFORCING_MODE`). `strict` starts a pod with default deny, and needs a policy for every pod that is not on the host network, so it is a larger change. Until then the gate is the control on EKS, and the probe above is what shows whether it holds.
+- **EKS.** Built on 2026-12-15, in the section below. The VPC CNI runs in `standard` mode, which AWS documents as default-allow for a new pod until the node agent has applied its policies ([amazon-vpc-cni-k8s README v1.23.3](https://github.com/aws/amazon-vpc-cni-k8s/blob/v1.23.3/README.md), `NETWORK_POLICY_ENFORCING_MODE`). `strict` starts a pod with default deny, and needs a policy for every pod that is not on the host network, so it is a larger change. Until then the gate is the control on EKS, and the probe above is what shows whether it holds.
 - **GKE and AKS.** Dataplane V2 and managed Cilium are unmeasured at a pod's first instant. Cilium 1.20.4 held from the first millisecond on kind, which does not carry over to a managed build.
+
+## On EKS: the first instant measured, and strict mode held, 2026-12-15
+
+The EKS item above, built. No run has made it yet: the AWS workflow runs on main only ([ADR 18](0018-the-boundary-on-aws.md)), and the numbers are written here when a run has them.
+
+**What AWS documents** (the EKS user guide, [Restrict Pod network traffic with Kubernetes network policies](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy-configure.html), and the VPC CNI's [README at v1.23.3](https://github.com/aws/amazon-vpc-cni-k8s/blob/v1.23.3/README.md), `NETWORK_POLICY_ENFORCING_MODE`; read 2026-12-15):
+
+- **standard**, the default. The plugin configures a new pod's policies in parallel with making the pod, and until all of them are configured the pod's containers start with everything allowed, in and out.
+- **strict.** A new pod starts with everything denied, and its policies are then configured. Every pod off the host network needs a policy for everything it must reach, and the guide says that this applies to the CoreDNS pods. Pods on the host network are exempt.
+- **One set of rules for a workload on a node.** The node's agent knows a pod by its namespace and its name up to the last hyphen, and pods on a node that share that share one set of rules. A replica that lands beside another finds its rules there; the first pod of its kind on a node does not.
+- **A connection opened in the window.** The README says that in standard the answer to a packet sent under the default is still let back in, and that once the policies are applied the next packet the pod sends is judged by them. On kindnet a connection opened in the window stayed open. This is not measured here.
+
+**The cluster is made in standard, and the mode is written out** (`network_policy_mode`, `aws/cluster.tf`). Nothing here gives kube-system its policies, so a cluster made in strict would start with CoreDNS closed, by AWS's own account of the mode. Of the namespaces a run makes, `agents`, `mcp`, `vault`, `tools`, `corp`, `measure` and the servers in `inference` have policies (`manifests/network-policies.yaml`, `manifests/gateway/gateway.yaml`, `manifests/gpu/measure.yaml`); kube-system, Kyverno's and the gateway's own namespaces, and those the checks make for their pods, do not.
+
+**The measure** (`tests/e2e/aws-first-instant.sh`, the method of netpol-first-instant, with busybox alone so the boundary's own run has it too):
+
+- A namespace whose policies refuse everything but one door, a canary pod on TCP 8080. A settled pod there is shown refused first, so the policies have been handled before any new pod is judged by them.
+- Pods that ask from their process's first instant, for seven seconds, one loop a question: the API server, a pod in kube-system on a port no policy allows (CoreDNS's metrics), a VPC endpoint by address, and the canary. Eight are new to their node by name. Three more are named like a pod that is still running, for the replica's case.
+- A pod in a namespace with no policy. In standard it is the control: it must get every answer on its first try, so a silence elsewhere is a policy's. In strict it is the measure of what the mode asks of every pod off the host network.
+- A refused target counts only if it answers a pod that no policy selects. A pod that reported nothing for a target is never counted as refused.
+- Times are the node's uptime, read before each try, to the hundredth of a second, and counted from the pod's own first line.
+
+**On every AWS run**, two steps:
+
+1. `A pod's first instant, in standard mode`, before the agent runs. Measured, not judged: AWS documents the window, and the number is what a run adds.
+2. `A pod's first instant, in strict mode`, the last thing the run asks of the cluster. A second apply turns the plugin to strict (`-var network_policy_mode=strict`), the nodes' agents start again, and the same pods are started again. A pod new to its node that gets any answer from what its policy refuses fails the run. It is last because a pod made in strict with no policy stays closed: after it only Vault's release follows, which starts no pod.
+
+`tests/e2e/first_instant.py` reads the pods' logs. Static check `firstinstant` shows it the logs it must not pass (24 cases, 14 plants), and holds the workflow to that order; check `aws` holds the mode in Terraform's tests, with 3 more plants.
+
+**What the numbers decide.** Three ways to close the window for the agent on EKS, for the maintainer to choose between once a run has measured it:
+
+- **The gate, with its API server half on.** The agent already starts behind an init container that waits for the MCP server ([above](#decision)). On EKS it could also wait for the API server's silence, as on kind, if a pod made from the agents' Job is shown refused the API server there. That is one more probe, from the `agents` namespace, and no change to the cluster.
+- **Strict for the whole cluster.** A policy for every pod off the host network: CoreDNS, the EBS CSI driver, Kyverno's controllers, the gateway, and each namespace the checks make. The window is then closed for every workload, with or without a gate, at the price of those policies and of a wait at every pod's start that the strict step measures.
+- **Standard, and the window stated.** What AWS ships. The README would say how long a new pod is open and that the agent's own gate is what covers it.
 
 ## Consequences
 

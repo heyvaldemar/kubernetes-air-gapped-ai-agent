@@ -75,6 +75,26 @@ variable "dns_firewall" {
   default     = true
 }
 
+variable "network_policy_mode" {
+  description = <<-EOT
+    The VPC CNI's enforcing mode for NetworkPolicies (ADR 26, "On EKS").
+    standard, AWS's default: a new pod starts with everything allowed until
+    the node's agent has applied its policies. strict: it starts with
+    everything denied, and a pod off the host network that no policy
+    selects stays that way, CoreDNS among them. The cluster is made in
+    standard, since nothing here gives kube-system its policies; the run
+    turns it to strict with a second apply once everything else is done,
+    for the pods it then measures.
+  EOT
+  type        = string
+  default     = "standard"
+
+  validation {
+    condition     = contains(["standard", "strict"], var.network_policy_mode)
+    error_message = "network_policy_mode is standard or strict, the two modes the VPC CNI has."
+  }
+}
+
 variable "endpoint_policies" {
   description = <<-EOT
     Whether the seven endpoints carry their policies (ADR 27). Off only to

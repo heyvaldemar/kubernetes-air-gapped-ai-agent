@@ -369,6 +369,34 @@ run "network_policies_are_enforced" {
     condition     = contains(keys(aws_eks_addon.before_nodes), "eks-pod-identity-agent")
     error_message = "the Pod Identity agent is on, before the node"
   }
+  assert {
+    condition     = jsondecode(aws_eks_addon.before_nodes["vpc-cni"].configuration_values).env.NETWORK_POLICY_ENFORCING_MODE == "standard"
+    error_message = "the cluster is made in standard mode, written out: nothing here gives kube-system the policies strict asks of it"
+  }
+}
+
+# ADR 26, "On EKS": the second apply that turns the plugin to strict.
+run "strict_mode_when_the_run_turns_it" {
+  command = plan
+
+  variables {
+    network_policy_mode = "strict"
+  }
+
+  assert {
+    condition     = jsondecode(aws_eks_addon.before_nodes["vpc-cni"].configuration_values).env.NETWORK_POLICY_ENFORCING_MODE == "strict" && jsondecode(aws_eks_addon.before_nodes["vpc-cni"].configuration_values).enableNetworkPolicy == "true"
+    error_message = "with network_policy_mode strict the VPC CNI starts a new pod with everything denied, and still enforces"
+  }
+}
+
+run "a_mode_the_plugin_does_not_have_is_refused" {
+  command = plan
+
+  variables {
+    network_policy_mode = "off"
+  }
+
+  expect_failures = [var.network_policy_mode]
 }
 
 run "the_registry_inside" {
