@@ -177,9 +177,9 @@ else fail "control: kube-system does not run from EKS's own registry ($EKS_REGIS
 
 # STS answers this account's identities and nobody's request for a role. A
 # pod has no AWS identity, and the one STS call that needs none is the
-# federated one. What STS says to it is written down and not judged: no
-# run has yet shown whether the endpoint's policy or STS's own reading of
-# the token answers first.
+# federated one. What STS says to it is written down and not judged: it
+# was HTTP 400 with the policy (run 49610265367) and with AWS's default
+# (run 49624175951), so this call does not show the policy.
 sts="$(inpod probe "wget -S -T 10 -O /dev/null --post-data 'Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=arn:aws:iam::111122223333:role/outside&RoleSessionName=probe&WebIdentityToken=not-a-token' https://sts.$REGION.amazonaws.com/" | sed -n 's#.*HTTP/1\.[01] \([0-9][0-9][0-9]\).*#\1#p' | head -1)"
 measure "STS through its endpoint, asked by a caller with no AWS identity for a role in another account: HTTP ${sts:-none, no answer}"
 
