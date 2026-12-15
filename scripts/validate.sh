@@ -29,7 +29,10 @@
 #                 takes the valid one and refuses fourteen others
 #   evals         the agent compiles; every task has a known category and
 #                 only known expectations; the gates and the price say where
-#                 they come from
+#                 they come from; the agent starts behind its gate, and
+#                 tests/e2e/run.sh asks from a pod made from its Job, from its
+#                 first instant, wherever the gate's API server half is on:
+#                 on kind, and on AWS, whose workflow turns it on (ADR 26)
 #   policies      the signature policy extracts image volumes and verifies
 #                 them, and the native policy holds them to the models path,
 #                 by digest; every licence of every model in the AI-BOM must
@@ -568,9 +571,23 @@ else:
     body = gate.group(2)
     if "mcp-server.mcp.svc.cluster.local" not in body or "KUBERNETES_SERVICE_HOST" not in body or "@GATE_API_SERVER@" not in body or "not opens(*api)" not in body or "exit(1)" not in body:
         bad.append("manifests/agents/evals.yaml: the gate does not wait for the MCP server and the API server's silence, or does not fail when the wall never takes hold")
+# Wherever the gate's API server half is on, a pod made from the agents' Job
+# is asked from its first instant, behind the gate and, measured beside it,
+# without: on kind always, and on AWS, whose workflow turns the half on for
+# the evals and for that step alike (ADR 26, "On EKS").
+e2e = open("tests/e2e/run.sh").read()
+if 'if [ "$CHECKS" = all ] || [ "${GATE_API_SERVER:-}" = on ]; then\n  step "13. a pod asking from its first instant gets nothing but the MCP server"\n' not in e2e:
+    bad.append("tests/e2e/run.sh: step 13, a pod asking from its first instant, does not run wherever the gate's API server half is on (ADR 26)")
+if 'first="$(first_instant_pod e2e-first-instant gate)"' not in e2e or 'ungated="$(first_instant_pod e2e-nogate-instant nogate)"' not in e2e:
+    bad.append("tests/e2e/run.sh: step 13 does not judge the pod behind the gate and measure the same pod without it (ADR 26)")
+aws = open(".github/workflows/aws.yml").read()
+if not re.search(r'^env:\n(?:  .*\n)*?  GATE_API_SERVER: "on"\n', aws, re.M) or aws.count("GATE_API_SERVER") != 1:
+    bad.append(".github/workflows/aws.yml: the gate's API server half is not on for the whole AWS run, once, in the workflow's env (ADR 26)")
+if not re.search(r"^      - name: What is inside, and that nothing else runs\n        if: env\.AGENT == 'true'\n        env:\n(?:          .*\n)*?          CHECKS: inside\n        run: \./tests/e2e/run\.sh\n", aws, re.M):
+    bad.append(".github/workflows/aws.yml: the step that runs tests/e2e/run.sh inside is not what it was, so step 13 may not run on AWS (ADR 26)")
 if not re.search(r'logs job/evals -c agent >"\$OUT/evals.jsonl"', open("scripts/evals.sh").read()):
     bad.append("scripts/evals.sh: the evals log is read without -c agent, so kubectl's 'Defaulted container' line lands in evals.jsonl, which is JSON lines (ADR 26)")
-print("\n".join(bad) or "%d tasks, every one well-formed; the gates and the price say where they come from; the agent starts behind its gate" % len(tasks))
+print("\n".join(bad) or "%d tasks, every one well-formed; the gates and the price say where they come from; the agent starts behind its gate, and a pod made from its Job is asked from its first instant on kind and on AWS" % len(tasks))
 sys.exit(1 if bad else 0)
 PY
 }

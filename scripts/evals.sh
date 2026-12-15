@@ -41,10 +41,12 @@ if [ "$EVALS_DEADLINE_SECONDS" -gt 21600 ]; then
 fi
 export ATTEMPTS
 
-# The gate's second half, that the API server stays silent, is checked on kind
-# (tests/e2e/run.sh, step 13) and not yet in a cloud account, where the agents'
-# pod is not shown to be refused it: off there unless GATE_API_SERVER says
-# otherwise (ADR 26).
+# The gate's second half, that the API server stays silent, is checked by step
+# 13 of tests/e2e/run.sh: on kind, and on AWS, whose workflow sets
+# GATE_API_SERVER=on for this script and for that step alike (ADR 26, "On
+# EKS"). In a cloud account where no check shows the agents' pod refused the
+# API server, GKE and AKS today, it is off unless GATE_API_SERVER says
+# otherwise.
 GATE_API_SERVER="${GATE_API_SERVER:-$([ -n "${INSIDE:-}" ] && echo off || echo on)}"
 case "$GATE_API_SERVER" in
   on|off) ;;

@@ -42,7 +42,9 @@
 #
 #  13. a pod made from the agents' Job, gate included, that asks from its first
 #      instant gets nothing but the MCP server: not the API server, not a pod
-#      in kube-system, not the internet (kind only, ADR 26)
+#      in kube-system, not the internet (ADR 26); the same pod with the gate
+#      taken off is measured beside it. On kind, and on AWS, where the gate
+#      waits for the API server's silence too
 #
 # The model's own answers are judged by scripts/evals.sh, from the agent's
 # side of the network policies.
@@ -50,7 +52,8 @@
 # CHECKS=inside runs 9, 10 and 11 alone: what is inside the boundary, on a
 # cluster that is not kind. The AWS run (ADR 18) does, with INSIDE naming the
 # registry inside (scripts/inside.sh); there the network's checks are
-# tests/e2e/aws.sh's, and ECR's own access control replaces 12's.
+# tests/e2e/aws.sh's, and ECR's own access control replaces 12's. With
+# GATE_API_SERVER=on, which the AWS run sets, 13 runs there as well.
 #
 # Writes $E2E_RESULTS (one JSON document) when set, for the status workflow.
 set -uo pipefail
@@ -320,7 +323,11 @@ if [ "$CHECKS" = all ]; then
   else
     fail "the registry inside answered a push with no password HTTP ${anon:-none}, with a wrong one HTTP ${wrong:-none}: anything that reaches it can write"
   fi
+fi
 
+# Wherever the gate's API server half is on: on kind always, and in a cloud
+# account whose run says so (GATE_API_SERVER=on: AWS, ADR 26, "On EKS").
+if [ "$CHECKS" = all ] || [ "${GATE_API_SERVER:-}" = on ]; then
   step "13. a pod asking from its first instant gets nothing but the MCP server"
   # What the gate in manifests/agents/evals.yaml is for (ADR 26). kindnet judges
   # a new pod's packets only once it has read the pod's address from the API
@@ -337,7 +344,19 @@ if [ "$CHECKS" = all ]; then
   # connection would otherwise hang for the kernel's minutes. The MCP server must answer its first try, so the
   # network is up when the agent starts; nothing else may answer any try. The
   # volumes are dropped: the check is of the network, not of the tokens.
-  kube_dns="$(kubectl -n kube-system get service kube-dns -o jsonpath='{.spec.clusterIP}')"
+  #
+  # On EKS the same second is the VPC CNI's: in its default mode a pod that is
+  # the first of its name on a node starts with everything allowed, and was
+  # measured open for about a second (ADR 26, "On EKS"). There is no route to
+  # the internet there, so that question shows as little as on kind, and the
+  # pod in kube-system is asked at its own address, since the port is the
+  # pod's whatever its Service lists.
+  if [ -n "${INSIDE:-}" ]; then
+    kube_dns="$(kubectl -n kube-system get pods -l k8s-app=kube-dns --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}' 2>/dev/null)"
+  else
+    kube_dns="$(kubectl -n kube-system get service kube-dns -o jsonpath='{.spec.clusterIP}')"
+  fi
+  [ -n "$kube_dns" ] || fail "control: no address of a pod in kube-system to ask, so its silence below proves nothing"
   # shellcheck disable=SC2016
   first_instant='
 tcp() { printf "HEAD / HTTP/1.0\r\nHost: %s\r\n\r\n" "$1" | timeout 2 nc -w 1 "$1" "$2" 2>/dev/null | head -1 | grep -q "^HTTP/"; }
@@ -348,27 +367,48 @@ ask api-server tcp "$KUBERNETES_SERVICE_HOST" "${KUBERNETES_SERVICE_PORT:-443}" 
 ask kube-system http "http://$1:9153/metrics" &
 ask mcp-server http "http://mcp-server.mcp.svc.cluster.local:8080/" &
 wait'
-  kubectl -n agents delete pod e2e-first-instant --ignore-not-found --wait=true >/dev/null 2>&1
-  sed -e "s#@ATTEMPTS@#3#" -e "s#@DEADLINE_SECONDS@#3600#" -e "s#@GATE_API_SERVER@#on#" "$ROOT/manifests/agents/evals.yaml" \
-    | python3 -c '
+  # first_instant_pod <name> <gate|nogate>: the pod, made from the Job with its
+  # images under the registry inside, run to its end; what its agent container
+  # said, on stdout.
+  first_instant_pod() {
+    kubectl -n agents delete pod "$1" --ignore-not-found --wait=true >/dev/null 2>&1
+    sed -e "s#@ATTEMPTS@#3#" -e "s#@DEADLINE_SECONDS@#3600#" -e "s#@GATE_API_SERVER@#on#" "$ROOT/manifests/agents/evals.yaml" \
+      | relocate | python3 -c '
 import json, subprocess, sys
-image, script, dns = sys.argv[1:]
+image, script, dns, name, gate = sys.argv[1:]
 job = json.loads(subprocess.run(["kubectl", "create", "--dry-run=client", "-o", "json", "-f", "-"],
                                 input=sys.stdin.read(), capture_output=True, text=True, check=True).stdout)
 template = job["spec"]["template"]
 spec = template["spec"]
 assert [c["name"] for c in spec["initContainers"]] == ["wait-for-the-wall"], spec.get("initContainers")
+if gate == "nogate":
+    del spec["initContainers"]
 (agent,) = spec["containers"]
 agent.update(image=image, command=["sh", "-c", script, "sh", dns])
 agent.pop("args", None)
 agent.pop("volumeMounts", None)
 spec.pop("volumes", None)
 print(json.dumps({"apiVersion": "v1", "kind": "Pod",
-                  "metadata": {"name": "e2e-first-instant", "namespace": "agents",
+                  "metadata": {"name": name, "namespace": "agents",
                                "labels": template["metadata"].get("labels", {})},
-                  "spec": spec}))' "$BUSYBOX" "$first_instant" "$kube_dns" | kubectl apply -f - >/dev/null
-  kubectl -n agents wait pod/e2e-first-instant --for=jsonpath='{.status.phase}'=Succeeded --timeout=180s >/dev/null 2>&1 || true
-  first="$(kubectl -n agents logs e2e-first-instant -c agent 2>/dev/null)"
+                  "spec": spec}))' "$BUSYBOX" "$first_instant" "$kube_dns" "$1" "$2" | kubectl apply -f - >/dev/null
+    kubectl -n agents wait "pod/$1" --for=jsonpath='{.status.phase}'=Succeeded --timeout=180s >/dev/null 2>&1 || true
+    kubectl -n agents logs "$1" -c agent 2>/dev/null
+  }
+  # The same pod with the gate taken off, first: measured, not judged. It is
+  # what the gate is for, and on a run where it gets answers it is the check
+  # below, failing. On kind it does not get them on every run (ADR 26); on EKS
+  # every pod new to its node did. Its name differs before the last hyphen
+  # from the gated pod's, since EKS keeps one set of rules for pods that share
+  # that, and it is gone before the gated pod is made.
+  ungated="$(first_instant_pod e2e-nogate-instant nogate)"
+  kubectl -n agents delete pod e2e-nogate-instant --ignore-not-found --wait=true --timeout=60s >/dev/null 2>&1
+  if [ -n "$ungated" ]; then
+    measured+=("without the gate, a pod made from the agents' Job got $(grep -c '^api-server answered$' <<<"$ungated") answers from the API server and $(grep -c '^kube-system answered$' <<<"$ungated") from a pod in kube-system, in $(grep -c -E '^(api-server|kube-system) ' <<<"$ungated") tries from its first instant")
+  else
+    measured+=("without the gate, a pod made from the agents' Job reported nothing, so this run does not show what the gate is for")
+  fi
+  first="$(first_instant_pod e2e-first-instant gate)"
   door="$(awk '$1 == "mcp-server" {print $2; exit}' <<<"$first")"
   refused="$(awk '$1 == "internet" || $1 == "api-server" || $1 == "kube-system"' <<<"$first")"
   unreported=""

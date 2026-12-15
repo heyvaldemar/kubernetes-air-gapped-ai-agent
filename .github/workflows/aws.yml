@@ -107,6 +107,10 @@ env:
   # Two CPU nodes and the node-loss drill (ADR 20): by hand, with the agent,
   # and not with the GPU, whose comparison is one CPU server's.
   WITH_HA: ${{ github.event_name == 'workflow_dispatch' && inputs.agent != 'false' && inputs.ha == 'true' && inputs.gpu != 'true' }}
+  # The agent's gate waits for the API server's silence here, as on kind (ADR
+  # 26, "On EKS"): the evals Job starts behind both halves, and the e2e asks
+  # from a pod made from that Job, from its first instant (step 13).
+  GATE_API_SERVER: "on"
   # The model a release ships with, held to the same gates as in the kind e2e.
   MODEL: granite-4.0-1b
   TASK_FLOOR: "on"

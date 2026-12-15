@@ -298,3 +298,6 @@
 ".github/workflows/aws.yml"	"        timeout-minutes: 35\n"	""	"firstinstant"	"a strict step with no limit of its own, which a stuck pod holds to the job's"
 "tests/e2e/aws-first-instant.sh"	"  || fail \"the reading of the pods' logs stopped before its end, so nothing it did not say was judged\"\n"	"  || true\n"	"firstinstantrun"	"a reading of the logs that stopped, passed over"
 "tests/e2e/aws-first-instant.sh"	"  if [ \"$MODE\" = strict ]; then\n    fail \"control: the canary that standard makes"	"  if false; then\n    fail \"control: the canary that standard makes"	"firstinstantrun"	"strict making a canary of its own, which the mode closes"
+".github/workflows/aws.yml"	"  GATE_API_SERVER: \"on\"\n"	"  GATE_API_SERVER: \"off\"\n"	"evals"	"an AWS run whose gate does not wait for the API server's silence"
+"tests/e2e/run.sh"	"if [ \"$CHECKS\" = all ] || [ \"${GATE_API_SERVER:-}\" = on ]; then\n"	"if [ \"$CHECKS\" = all ]; then\n"	"evals"	"a first-instant check that runs on kind alone, while the gate's API server half is on elsewhere"
+"tests/e2e/run.sh"	"first=\"$(first_instant_pod e2e-first-instant gate)\"\n"	"first=\"$(first_instant_pod e2e-first-instant nogate)\"\n"	"evals"	"a first-instant check that judges a pod with no gate"
