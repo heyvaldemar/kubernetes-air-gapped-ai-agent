@@ -1,6 +1,6 @@
 # 27. What may be asked through each VPC endpoint: this account's identities, and what the cluster needs
 
-- Status: built and held by static checks, 2026-12-15; the AWS runs that show it wait (below)
+- Status: built and held by static checks, 2026-12-15; shown on AWS the same day, with the policies and with AWS's default (below); the first scheduled run waits
 - Date: 2026-12-15
 
 ## Context
@@ -29,7 +29,7 @@ Every endpoint carries a policy (`aws/endpoint-policies.tf`). Each interface end
 | `eks` | `eks:DescribeCluster` on this run's cluster | the one EKS action the node's role holds |
 | `eks-auth` | `eks-auth:AssumeRoleForPodIdentity` on this run's cluster | the one action EKS Auth has |
 
-- **An endpoint policy grants nothing.** It is the most that may pass, and each role's own policy still decides. What the policies name is what the in-cluster roles already hold, so nothing that worked before them should stop; the first run with them is what says so.
+- **An endpoint policy grants nothing.** It is the most that may pass, and each role's own policy still decides. What the policies name is what the in-cluster roles already hold, so nothing that worked before them should stop, and on the first run with them nothing did (below).
 - **A service that takes no endpoint policy is refused at plan.** AWS gives full access through an endpoint of such a service whatever policy is written. Terraform asks AWS for each service (`VpcEndpointPolicySupported`), and an endpoint for one that answers no is not planned.
 - **An endpoint with no policy written for it is not planned either.** The interface endpoints take theirs from a map by name; a seventh name with no entry fails the lookup.
 - **EKS's own registry is named by its account.** AWS publishes one account for each region whose ECR holds the add-ons' images; `eks_addon_registry_account` is us-east-1's, and it may be twelve digits and never a wildcard.
@@ -39,11 +39,11 @@ Every endpoint carries a policy (`aws/endpoint-policies.tf`). Each interface end
 - **S3.** A pod and the node ask, over plain HTTP, for an object anybody on the internet may read, in a bucket that is not ECR's: Amazon Linux 2023's package mirror list, which a node's own `dnf` would ask for. S3 itself has no reason to refuse a public object, so 403 is the gateway endpoint's policy and 200 is an endpoint that gives every bucket. The control: the runner, outside the VPC, asks for the same object in the same minute and must get 200.
 - **ECR.** The run makes one more repository in this account, outside the run's path (`<cluster>-outside/…`), and the connected side copies busybox into it by the digest the probes run. The node is then asked to pull from it. The node's role may pull from any repository (AWS's pull-only policy names `*`), so ECR itself has no reason to refuse, and a pull that fails with 403 is the endpoints' policy. The control: the operator's side reads the image in that repository first.
 - **What the policy names still comes through.** Every pod in kube-system runs, and every image there is from EKS's own registry, pulled through the same endpoints since the node started.
-- **STS, measured and not judged.** A pod has no AWS identity, and the one STS call that needs none is the federated one. A pod asks STS, through its endpoint, for a role in an account that is not this one, with a token that is no token, and the status is written down. No run has yet shown whether the endpoint's policy or STS's own reading of the token answers first, so no gate is set on it.
+- **STS, measured and not judged.** A pod has no AWS identity, and the one STS call that needs none is the federated one. A pod asks STS, through its endpoint, for a role in an account that is not this one, with a token that is no token, and the status is written down. Both runs below wrote HTTP 400, with the policy and with AWS's default. That is the status STS gives the same request from the internet, where its error names the token (`InvalidIdentityToken`, asked on 2026-12-15). The answer does not change with the policy, so this call does not show it, and no gate is set on it.
 
 What counts as a refusal is one file, `tests/e2e/aws-endpoints.sh`. 403 from S3 is one. A pull the kubelet says was refused, read by its words, is one. No answer, a timeout, an object or an image that is not there, and a credential that failed are each a failure of the check: a dead path must not pass for a closed one.
 
-**Shown their violation.** `endpoint_policies = false` (a choice on the dispatch, `true` for the schedule and for every dispatch that does not say otherwise) leaves all seven endpoints on AWS's default. On that run the pod and the node must read the object and the node must pull the image, and both checks must fail.
+**Shown their violation.** `endpoint_policies = false` (a choice on the dispatch, `true` for the schedule and for every dispatch that does not say otherwise) leaves all seven endpoints on AWS's default. On that run the pod and the node must read the object and the node must pull the image, and the S3 and ECR checks must fail. Run 49624175951 was that run (below).
 
 **Static checks.**
 
@@ -52,17 +52,28 @@ What counts as a refusal is one file, `tests/e2e/aws-endpoints.sh`. 403 from S3 
 
 ## Proof, on AWS
 
-None yet. The workflow runs on main only (ADR 18), so the runs follow the merge:
+The workflow runs on main only (ADR 18), so the runs followed the merge. Both were by hand on 2026-12-15, from main at bf297b1, and each run's checks are kept signed on the `cloud-results` branch (ADR 25).
 
-1. by hand, with the policies: the cluster comes up, kube-system runs from EKS's registry, and the two refusals are seen;
-2. by hand, `endpoint_policies = false`, the boundary alone: the two checks fail, and every other check passes;
-3. the first scheduled run after the merge.
+**With the policies, the agent's run:** [run 49610265367](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/49610265367), 103 of 103 checks.
 
-Each run's id, what it showed and what it cost are written here when it has run. Until then this record says what was built, not what was seen.
+- **The two refusals.** S3 answered 403 to the pod and to the node for the object in the bucket that is not ECR's, while the runner outside the VPC got 200 for it. The node's pull from the repository outside the run's path was refused with 403, while the operator's side read the same digest in that repository.
+- **What the policies name came through.** The cluster came up. kube-system's 8 pods ran, every image from EKS's own registry. A pod started from the run's ECR by digest. Kyverno, whose role comes from EKS Auth, read ECR for all 15 admission checks, and the volume driver, whose role comes the same way, made Vault's volume through EC2's endpoint. The evals, the Vault drills and the game day passed as they did before the policies.
+- **STS:** HTTP 400.
+- **Cost:** 0.99 h on the run's clock, about $0.42 at the cost table's list prices. Nothing was left after the destroy.
+
+**With AWS's default (`endpoint_policies = false`), the boundary alone:** [run 49624175951](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/49624175951), 22 checks, 19 passed and 3 failed.
+
+- **The three that failed are the three this record added.** S3 answered 200 and gave the object to the pod and to the node, and the node pulled the image from the repository outside the run's path and the pod ran. The run stopped red at that step, as it must.
+- **Every other check passed,** the controls of the three among them: the runner's 200 for the same object, and the same digest in the repository outside the path.
+- **STS:** HTTP 400, as with the policy.
+- **Cost:** 0.35 h, about $0.11 by the same prices. Nothing was left after the destroy.
+
+**Still to come:** the first scheduled run with the policies. Its id is written here when it has run.
 
 ## What this does not claim
 
-- **The four policies that name an identity and little else (STS, EC2, EKS, EKS Auth) are not shown refusing on a run.** To show an endpoint refusing another account's credential, a run would need one, and this repository creates none. They are held by the Terraform tests. STS's answer to a caller with no identity is measured.
+- **The four policies that name an identity and little else (STS, EC2, EKS, EKS Auth) are not shown refusing on a run.** To show an endpoint refusing another account's credential, a run would need one, and this repository creates none. They are held by the Terraform tests. STS's answer to a caller with no identity is measured, and it was HTTP 400 with the policy and without, so it says nothing about the policy.
+- **One run each way.** The refusals were seen on one run and the answers without the policies on one run. The weekly run repeats the first; the second is repeated only by hand.
 - **The ECR plant is a repository of this same account, not another account's.** The policy names what may be pulled by ARN, and a repository in another account is outside those names as the plant is, but no run has a second account to show it with.
 - **A credential of this account still passes.** The node's role, read from the node's metadata by anything on the host network, may ask what that role may: pull this run's images and EKS's, describe EC2. The endpoint policy is not least privilege for the roles; their own policies are.
 - **The S3 object is AWS's, and AWS may close it.** If the runner's control stops getting 200, the check fails and says why, and another public object is chosen.
@@ -102,4 +113,4 @@ AWS's documentation, read on 2026-12-15:
 
 ## How to explain this to a customer
 
-Your cluster has no road to the internet, and a few private doors to the AWS services it needs. Until now each door asked only where a visitor came from. A door that does not ask who you are will serve anybody standing inside: a program in your network that was handed a key to somebody else's AWS account could carry your data through the storage door into their bucket, and no firewall would see a road. Now each door serves your account alone, and the storage door opens onto the one shelf the cluster reads its software from. The weekly test stands inside and asks two of those doors for something that is not yours to give. They must say no, and one run with the rule off must show them saying yes; this record names those runs once they have run.
+Your cluster has no road to the internet, and a few private doors to the AWS services it needs. Until now each door asked only where a visitor came from. A door that does not ask who you are will serve anybody standing inside: a program in your network that was handed a key to somebody else's AWS account could carry your data through the storage door into their bucket, and no firewall would see a road. Now each door serves your account alone, and the storage door opens onto the one shelf the cluster reads its software from. The weekly test stands inside and asks two of those doors for something that is not yours to give. They must say no, and one run with the rule off must show them saying yes; this record names both runs.

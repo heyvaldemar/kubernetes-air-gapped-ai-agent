@@ -30,4 +30,4 @@ Each record states the context, the decision, what it costs, what was considered
 | 24 | [A one-minute records credential from Vault, in place of the records key](0024-a-one-minute-records-credential-from-vault.md) | accepted on kind; the cloud legs wait |
 | 25 | [Each cloud run's results, signed by the repository that ran it, on a branch that does not expire](0025-each-cloud-runs-results-signed-and-kept.md) | accepted |
 | 26 | [The agent starts behind a gate on kind, and the API server is what the gate waits on](0026-the-agent-starts-behind-a-gate-on-kind.md) | accepted on kind; the cloud legs wait |
-| 27 | [What may be asked through each VPC endpoint: this account's identities, and what the cluster needs](0027-what-may-be-asked-through-each-vpc-endpoint.md) | built; the AWS runs wait |
+| 27 | [What may be asked through each VPC endpoint: this account's identities, and what the cluster needs](0027-what-may-be-asked-through-each-vpc-endpoint.md) | built and shown on AWS, 2026-12-15; the first scheduled run waits |
