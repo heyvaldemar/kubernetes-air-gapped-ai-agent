@@ -1,0 +1,47 @@
+{
+ "artifact": {
+  "created_at": "2026-12-15T18:59:57Z",
+  "expires_at": "2027-03-15T18:04:13Z",
+  "file": "e2e-results-aws.zip",
+  "id": 16918104532,
+  "name": "e2e-results-aws",
+  "sha256": "7f8d1b5dcf6e01bd17248503a813d836c810b0d58e4466696178b51ffae85097",
+  "size_in_bytes": 14718
+ },
+ "cloud": "aws",
+ "jobs": [
+  {
+   "completed_at": "2026-12-15T19:00:21Z",
+   "conclusion": "success",
+   "name": "Apply, load, check",
+   "started_at": "2026-12-15T18:04:17Z"
+  },
+  {
+   "completed_at": "2026-12-15T19:08:19Z",
+   "conclusion": "success",
+   "name": "Destroy, look for residue, report the cost",
+   "started_at": "2026-12-15T19:00:25Z"
+  }
+ ],
+ "kept_by": ".github/workflows/cloud-results.yml",
+ "repository": "heyvaldemar/kubernetes-air-gapped-ai-agent",
+ "run": {
+  "conclusion": "success",
+  "created_at": "2026-12-15T18:04:12Z",
+  "event": "workflow_dispatch",
+  "head_branch": "main",
+  "head_repository": "heyvaldemar/kubernetes-air-gapped-ai-agent",
+  "head_sha": "bf297b1bc2c649057fe5c57c6a6ffa1424019018",
+  "html_url": "https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/49610265367",
+  "id": 49610265367,
+  "name": "The boundary on AWS",
+  "path": ".github/workflows/aws.yml",
+  "repository": "heyvaldemar/kubernetes-air-gapped-ai-agent",
+  "run_attempt": 1,
+  "run_number": 30,
+  "run_started_at": "2026-12-15T18:04:12Z",
+  "status": "completed",
+  "updated_at": "2026-12-15T19:08:20Z"
+ },
+ "schema": 1
+}
