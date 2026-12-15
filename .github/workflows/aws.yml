@@ -511,6 +511,9 @@ jobs:
       # before strict, which uses the canary this step makes.
       - name: A pod's first instant, in standard mode
         id: first_instant_standard
+        # About four minutes when all is well. A pod or a stream that never
+        # ends must not hold a billed cluster to the job's own limit.
+        timeout-minutes: 20
         env:
           E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
           FIRST_INSTANT_DIR: ${{ runner.temp }}/first-instant
@@ -529,6 +532,9 @@ jobs:
       # what failed: that run is red already, and strict is still measured.
       - name: A pod's first instant, in strict mode
         if: success() || steps.first_instant_standard.outcome == 'failure'
+        # The apply, the agents' restart and the pods: about a quarter of an
+        # hour when all is well.
+        timeout-minutes: 35
         env:
           E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
           FIRST_INSTANT_DIR: ${{ runner.temp }}/first-instant

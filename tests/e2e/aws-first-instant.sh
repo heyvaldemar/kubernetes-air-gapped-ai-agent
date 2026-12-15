@@ -140,7 +140,7 @@ spec = {
     "securityContext": {"runAsNonRoot": True, "runAsUser": 65532, "seccompProfile": {"type": "RuntimeDefault"}},
     "containers": [{
         "name": "c", "image": image, "command": sys.argv[6:],
-        "resources": {"requests": {"cpu": "50m", "memory": "16Mi"}, "limits": {"memory": "64Mi"}},
+        "resources": {"requests": {"cpu": "50m", "memory": "16Mi"}, "limits": {"memory": "256Mi"}},
         "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}}}],
 }
 if node:
@@ -153,6 +153,9 @@ print(json.dumps({"apiVersion": "v1", "kind": "Pod",
 # The canary is made once, in standard, and is there for strict: a pod with
 # no policy made in strict would itself be closed.
 if ! kubectl -n "$CANARY_NS" get pod canary >/dev/null 2>&1; then
+  if [ "$MODE" = strict ]; then
+    fail "control: the canary that standard makes is not there, and one made in strict would itself be closed, so nothing below says anything"; finish
+  fi
   pod canary "$CANARY_NS" canary "" httpd -f -p 8080 -h /tmp
 fi
 if ! kubectl -n "$CANARY_NS" wait pod/canary --for=condition=Ready --timeout=180s >/dev/null; then
@@ -162,8 +165,13 @@ NODE="$(kubectl -n "$CANARY_NS" get pod canary -o jsonpath='{.spec.nodeName}')"
 HOST="$(kubectl get node "$NODE" -o jsonpath='{.metadata.labels.kubernetes\.io/hostname}')"
 canary_ip="$(kubectl -n "$CANARY_NS" get pod canary -o jsonpath='{.status.podIP}')"
 api_ip="$(kubectl -n default get service kubernetes -o jsonpath='{.spec.clusterIP}')"
-dns_ip="$(kubectl -n kube-system get pods -l k8s-app=kube-dns -o jsonpath='{.items[0].status.podIP}')"
-endpoint_ip="$(kubectl -n "$CANARY_NS" exec canary -- nslookup "api.ecr.$REGION.amazonaws.com" 2>/dev/null | sed -n 's/^Address: *//p' | grep -v ':53$' | head -1)"
+dns_ip="$(kubectl -n kube-system get pods -l k8s-app=kube-dns --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}')"
+# A target with no address would be asked at once and without end: said here,
+# not after every pod has spun on it.
+if [ -z "$HOST" ] || [ -z "$canary_ip" ] || [ -z "$api_ip" ] || [ -z "$dns_ip" ]; then
+  fail "control: no address for the canary's node ('$HOST'), the canary ('$canary_ip'), the API server ('$api_ip') or a running CoreDNS pod ('$dns_ip'), so nothing can be asked"; finish
+fi
+endpoint_ip="$(timeout 60 kubectl -n "$CANARY_NS" exec canary -- nslookup "api.ecr.$REGION.amazonaws.com" 2>/dev/null | sed -n 's/^Address: *//p' | grep -v ':53$' | head -1)"
 TARGETS="api=$api_ip:443 dns=$dns_ip:9153 endpoint=${endpoint_ip:-none}:443 canary=$canary_ip:8080"
 printf '  on node %s: %s\n' "$NODE" "$TARGETS"
 printf '%s\n' "$TARGETS" >"$OUT/targets.txt"
@@ -173,8 +181,11 @@ printf '%s\n' "$TARGETS" >"$OUT/targets.txt"
 # second). A try is a plain HTTP request: the API server and the endpoint
 # answer one on their TLS port with a refusal, CoreDNS's metrics and the
 # canary with a page, and any first line back is an answer. A dropped
-# connection is cut off at one second, and an answered try is followed by a
-# hundredth of a second's rest, the clock's own grain.
+# connection is cut off at one second, and every try is followed by a
+# twentieth of a second's rest: busybox's timeout leaves a process behind
+# for about a second after each try, and without the rest four loops of
+# answered tries would hold hundreds of them against the pod's memory. The
+# rest is the grain of every time below.
 # shellcheck disable=SC2016
 PROBE='
 read start _ </proc/uptime
@@ -185,10 +196,10 @@ ask() {
   while read now _ </proc/uptime && [ "${now%.*}" -lt "$end" ]; do
     if printf "HEAD / HTTP/1.0\r\nHost: %s\r\n\r\n" "$host" | timeout 2 nc -w 1 "$host" "$port" 2>/dev/null | head -c 5 | grep -q .; then
       echo "$name $now answered"
-      sleep 0.01
     else
       echo "$name $now nothing"
     fi
+    sleep 0.05
   done
 }
 for t in "$@"; do
@@ -199,9 +210,11 @@ wait
 echo "done"'
 
 # Which targets answer at all, asked from the canary, which no policy selects
-# and which was made before any change of mode.
+# and which was made before any change of mode. For two seconds: the asking
+# ends with a whole second of the clock, and one second could be over before
+# a loop had made its first try.
 # shellcheck disable=SC2086
-kubectl -n "$CANARY_NS" exec canary -- env SECONDS_TO_ASK=1 sh -c "$PROBE" sh $TARGETS >"$OUT/up.log" 2>/dev/null
+timeout 60 kubectl -n "$CANARY_NS" exec canary -- env SECONDS_TO_ASK=2 sh -c "$PROBE" sh $TARGETS >"$OUT/up.log" 2>/dev/null
 
 # run_probe <name> <namespace> [hold]: a pod that asks from its first instant;
 # its log is kept. With hold it stays up afterwards, for a pod named like it.
@@ -222,7 +235,7 @@ run_probe() {
     sleep 1
   done
   kubectl -n "$ns" logs "$name" >"$OUT/$name.log" 2>/dev/null
-  [ -n "$hold" ] || kubectl -n "$ns" delete pod "$name" --wait=true >/dev/null 2>&1
+  [ -n "$hold" ] || kubectl -n "$ns" delete pod "$name" --wait=true --timeout=60s >/dev/null 2>&1
 }
 
 step "the policy handled: a settled pod is refused before any new pod is judged"
@@ -231,11 +244,11 @@ kubectl -n "$NS" wait "pod/$tag-settled" --for=condition=Ready --timeout=180s >/
 settled=""
 for i in $(seq 1 45); do
   # shellcheck disable=SC2086
-  kubectl -n "$NS" exec "$tag-settled" -- env SECONDS_TO_ASK=1 sh -c "$PROBE" sh $TARGETS >"$OUT/settled.log" 2>/dev/null
+  timeout 60 kubectl -n "$NS" exec "$tag-settled" -- env SECONDS_TO_ASK=2 sh -c "$PROBE" sh $TARGETS >"$OUT/settled.log" 2>/dev/null
   if python3 "$ROOT/tests/e2e/first_instant.py" settled "$OUT/settled.log"; then settled="$i"; break; fi
   sleep 2
 done
-kubectl -n "$NS" delete pod "$tag-settled" --wait=true >/dev/null 2>&1
+kubectl -n "$NS" delete pod "$tag-settled" --wait=true --timeout=60s >/dev/null 2>&1
 if [ -n "$settled" ]; then pass "control: a settled pod behind the policies reaches the canary and nothing else, after $settled tries"
 else fail "control: a settled pod behind the policies was never refused the API server and CoreDNS while reaching the canary, so no new pod can be judged: $(sort "$OUT/settled.log" | cut -d' ' -f1,3 | uniq -c | tr -s ' ' | paste -sd ';' -)"; finish; fi
 
@@ -250,11 +263,17 @@ run_probe "$tag-same-0" "$NS" hold
 for i in $(seq 1 "$SAME"); do run_probe "$tag-same-$i" "$NS"; done
 kubectl -n "$NS" delete pod "$tag-same-0" --wait=false >/dev/null 2>&1
 
+# A reading that stopped, or that judged nothing, is a failure of its own:
+# the lines above it would otherwise end the step green with no verdict.
+summary="$(python3 "$ROOT/tests/e2e/first_instant.py" summarize "$MODE" "$OUT" "$tag")" \
+  || fail "the reading of the pods' logs stopped before its end, so nothing it did not say was judged"
+judged=0
 while IFS=$'\t' read -r kind text; do
   case "$kind" in
-    PASS) pass "$text" ;;
-    FAIL) fail "$text" ;;
+    PASS) pass "$text"; judged=1 ;;
+    FAIL) fail "$text"; judged=1 ;;
     MEASURED) measure "$text" ;;
   esac
-done < <(python3 "$ROOT/tests/e2e/first_instant.py" summarize "$MODE" "$OUT" "$tag")
+done <<<"$summary"
+[ "$judged" = 1 ] || fail "the reading of the pods' logs judged nothing"
 finish

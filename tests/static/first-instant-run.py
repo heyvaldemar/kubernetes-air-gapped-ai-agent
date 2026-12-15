@@ -31,6 +31,10 @@ Cases:
      control, and starts no pod
   E  strict, and one new pod the cluster did not take: it ends 1, and the
      pods that did run are not passed without it
+  F  the reading of the logs stops before its end: it ends 1, where the
+     checks made before the reading would have ended it 0
+  G  strict with no canary left by standard: it ends 1 at once, and makes
+     no canary of its own, which the mode would close
 
     first-instant-run.py        every case
 """
@@ -227,6 +231,17 @@ def run(case, mode):
     fake = os.path.join(work, "state")
     os.makedirs(os.path.join(fake, "pods"))
     json.dump(case, open(os.path.join(fake, "scenario.json"), "w"))
+    if mode == "strict" and case.get("canary", True):
+        # What a standard run leaves for strict: the canary, running.
+        os.makedirs(os.path.join(fake, "pods", CANARY_NS))
+        json.dump({"command": ["httpd", "-f", "-p", "8080", "-h", "/tmp"], "phase": "Running", "node": NODE, "ip": ADDRESS["canary"][0]},
+                  open(os.path.join(fake, "pods", CANARY_NS, "canary.json"), "w"))
+    if case.get("reader") == "stops":
+        reader = os.path.join(tree, "tests", "e2e", "first_instant.py")
+        text = open(reader).read()
+        head = "def summarize(mode, directory, tag):\n"
+        assert text.count(head) == 1
+        open(reader, "w").write(text.replace(head, head + "    raise RuntimeError('made up: the reading stops')\n"))
     tools = os.path.join(work, "bin")
     os.makedirs(tools)
     for tool in ("kubectl", "nc"):
@@ -332,6 +347,23 @@ def not_made(code, checks, measured, work):
     ) if bad]
 
 
+def reader_stops(code, checks, measured, work):
+    return [w for w, bad in (
+        ("it ended %s, not 1" % code, code != 1),
+        ("the reading that stopped not failed on: %s" % [c["name"] for c in checks], not failed(checks, "the reading of the pods' logs stopped before its end")),
+    ) if bad]
+
+
+def no_canary(code, checks, measured, work):
+    calls = open(os.path.join(work, "state", "calls.log")).read()
+    return [w for w, bad in (
+        ("it ended %s, not 1" % code, code != 1),
+        ("the missing canary not failed on: %s" % [c["name"] for c in checks], not failed(checks, "the canary that standard makes is not there")),
+        ("a canary made in strict all the same, or a pod started",
+         calls.count("apply -f -") != 1 or os.path.exists(os.path.join(work, "state", "pods", CANARY_NS, "canary.json"))),
+    ) if bad]
+
+
 def wrong_mode(code, checks, measured, work):
     calls = open(os.path.join(work, "state", "calls.log")).read()
     return [w for w, bad in (
@@ -348,6 +380,8 @@ CASES = [
     ("C", "strict that lets a new pod out at its start: ends 1", {"mode": "strict", "leak_ms": 1500}, "strict", leaks),
     ("D", "asked for strict on nodes in standard: ends 1 at the first control and starts no pod", {"mode": "standard"}, "strict", wrong_mode),
     ("E", "strict, and one new pod the cluster did not take: ends 1, and the others are not passed without it", {"mode": "strict", "refused_pods": "str2-first"}, "strict", not_made),
+    ("F", "the reading of the logs stops: ends 1, where the checks made before it would have ended it 0", {"mode": "strict", "reader": "stops"}, "strict", reader_stops),
+    ("G", "strict with no canary left by standard: ends 1 at once, and makes no canary that the mode would close", {"mode": "strict", "canary": False}, "strict", no_canary),
 ]
 
 
