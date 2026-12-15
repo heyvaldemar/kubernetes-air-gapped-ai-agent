@@ -55,8 +55,16 @@ finish() {
     mkdir -p "$FIRST_INSTANT_DIR"
     python3 "$ROOT/tests/e2e/first_instant.py" keep "$MODE" "$OUT" "$FIRST_INSTANT_DIR/$MODE.json"
   fi
-  kubectl delete namespace "$NS" "$OPEN" --wait=false >/dev/null 2>&1
-  [ "$MODE" = strict ] && kubectl delete namespace "$CANARY_NS" --wait=false >/dev/null 2>&1
+  if [ "$failed" = 1 ]; then
+    # Left as they are, and listed, for whoever reads a run that stopped
+    # here: the cluster is destroyed with the run.
+    printf '\n== the pods of this check, left as they are\n'
+    for ns in "$CANARY_NS" "$NS" "$OPEN"; do kubectl -n "$ns" get pods -o wide 2>&1 | sed 's/^/  /'; done
+    kubectl -n "$NS" get events --sort-by=.lastTimestamp 2>&1 | tail -n 15 | sed 's/^/  /'
+  else
+    kubectl delete namespace "$NS" "$OPEN" --wait=false >/dev/null 2>&1
+    [ "$MODE" = strict ] && kubectl delete namespace "$CANARY_NS" --wait=false >/dev/null 2>&1
+  fi
   printf '\n'; printf '%s\n' "${results[@]}"; [ "${#measured[@]}" -eq 0 ] || printf 'MEASURED  %s\n' "${measured[@]}"
   if [ -n "${E2E_RESULTS:-}" ]; then
     { printf '%s\n' "${results[@]}"; printf '\n--measured--\n'; [ "${#measured[@]}" -eq 0 ] || printf '%s\n' "${measured[@]}"; } | python3 -c '
@@ -84,7 +92,7 @@ for ns in "$NS" "$OPEN"; do
     sleep 2
   done
 done
-kubectl apply -f - >/dev/null <<EOF
+kubectl apply -f - >/dev/null <<EOF || { fail "control: the namespaces and their policies were not made, so nothing below says anything"; finish; }
 apiVersion: v1
 kind: Namespace
 metadata: {name: $CANARY_NS}
@@ -201,7 +209,12 @@ run_probe() {
   local name="$1" ns="$2" hold="${3:-}" script="$PROBE" phase=""
   [ -z "$hold" ] || script="$PROBE; sleep 600"
   # shellcheck disable=SC2086  # one argument a target
-  pod "$name" "$ns" probe "$HOST" sh -c "$script" sh $TARGETS
+  if ! pod "$name" "$ns" probe "$HOST" sh -c "$script" sh $TARGETS; then
+    # A pod the cluster did not take: its log is left empty, and the reading
+    # of the logs fails on a pod that reported nothing. No minute and a half
+    # of waiting for it first.
+    printf '  the pod %s was not made\n' "$name"; : >"$OUT/$name.log"; return 0
+  fi
   for _ in $(seq 1 90); do
     phase="$(kubectl -n "$ns" get pod "$name" -o jsonpath='{.status.phase}' 2>/dev/null)"
     case "$phase" in Succeeded | Failed) break ;; esac

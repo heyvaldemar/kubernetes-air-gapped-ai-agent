@@ -37,7 +37,7 @@ Next, each its own change, none done here:
 
 ## On EKS: the first instant measured, and strict mode held, 2026-12-15
 
-The EKS item above, built. No run has made it yet: the AWS workflow runs on main only ([ADR 18](0018-the-boundary-on-aws.md)), and the numbers are written here when a run has them.
+The EKS item above, built. No run has measured it yet: the AWS workflow runs on main only ([ADR 18](0018-the-boundary-on-aws.md)), the first run that reached the measure could not start it (below), and the numbers are written here when a run has them.
 
 **What AWS documents** (the EKS user guide, [Restrict Pod network traffic with Kubernetes network policies](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy-configure.html), and the VPC CNI's [README at v1.23.3](https://github.com/aws/amazon-vpc-cni-k8s/blob/v1.23.3/README.md), `NETWORK_POLICY_ENFORCING_MODE`; read 2026-12-15):
 
@@ -56,12 +56,20 @@ The EKS item above, built. No run has made it yet: the AWS workflow runs on main
 - A refused target counts only if it answers a pod that no policy selects. A pod that reported nothing for a target is never counted as refused.
 - Times are the node's uptime, read before each try, to the hundredth of a second, and counted from the pod's own first line.
 
-**On every AWS run**, two steps:
+**On every AWS run**, three steps in a row, after everything else the run asks of the cluster:
 
-1. `A pod's first instant, in standard mode`, before the agent runs. Measured, not judged: AWS documents the window, and the number is what a run adds.
-2. `A pod's first instant, in strict mode`, the last thing the run asks of the cluster. A second apply turns the plugin to strict (`-var network_policy_mode=strict`), the nodes' agents start again, and the same pods are started again. A pod new to its node that gets any answer from what its policy refuses fails the run. It is last because a pod made in strict with no policy stays closed: after it only Vault's release follows, which starts no pod.
+1. `Vault's volume, released before the mode is turned`. The two steps after it turn the plugin's mode under every pod, the volume driver's among them, so Vault's volume goes while the cluster is as it was made. The release at the job's end still runs, whatever happened, and then finds nothing to do.
+2. `A pod's first instant, in standard mode`. Measured, not judged: AWS documents the window, and the number is what a run adds. Its controls are judged, and one that fails fails the run.
+3. `A pod's first instant, in strict mode`, the last thing the run asks of the cluster. A second apply turns the plugin to strict (`-var network_policy_mode=strict`), the nodes' agents start again, and the same pods are started again. A pod new to its node that gets any answer from what its policy refuses fails the run. It is last because a pod made in strict with no policy stays closed, and nothing after it starts a pod. It runs when everything before it passed, and also when the standard step's own checks were what failed: that run is red already, and strict is still measured.
 
-`tests/e2e/first_instant.py` reads the pods' logs. Static check `firstinstant` shows it the logs it must not pass (24 cases, 14 plants), and holds the workflow to that order; check `aws` holds the mode in Terraform's tests, with 3 more plants.
+`tests/e2e/first_instant.py` reads the pods' logs. Static check `firstinstant` shows it the logs it must not pass (24 cases, 18 plants), and holds the workflow to those three steps and their order; check `aws` holds the mode in Terraform's tests, with 3 more plants.
+
+**The first run that reached the measure could not start it** ([run 49629360411](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/49629360411), 2026-12-15, by hand from main at bd1ac79). The standard step then stood before the evals. The script was in git with mode 100644, the workflow starts it by its path, and the kernel refused it: "Permission denied", exit 126. Nothing was measured. The 41 checks before the step passed, the endpoint checks of [ADR 27](0027-what-may-be-asked-through-each-vpc-endpoint.md) among them, and the destroy left nothing; the evals, the Vault drills, the game day and strict were skipped behind it. The script had been read and held by static checks, and never started. What changed:
+
+- **The script is executable, and a check reads modes.** Static check `runnable` holds every script that a workflow, the Makefile or another script runs by its path to being there and executable (15 trees made up for it, 5 plants). No check read a file's mode before.
+- **The script is started before a paid run starts it.** Static check `firstinstantrun` starts it by its path and runs it to its end on a cluster made up for it, a kubectl and an nc: standard ends 0 with its window measured and the canary left for strict, strict ends 0, a strict that lets a new pod out ends 1, strict asked of nodes in standard ends 1 and starts no pod, and a run with a pod the cluster did not take ends 1 (5 cases, 4 plants). It shows the script's own logic, not EKS.
+- **Standard moved to the end**, directly before strict. A measure whose control fails now costs the run no other check.
+- **A run that stops at the measure leaves its pods** and lists them, where it deleted them before.
 
 **What the numbers decide.** Three ways to close the window for the agent on EKS, for the maintainer to choose between once a run has measured it:
 
