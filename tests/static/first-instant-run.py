@@ -235,7 +235,7 @@ def run(case, mode):
     with open(os.path.join(tools, "timeout"), "w") as f:
         f.write('#!/bin/sh\nshift\nexec "$@"\n')
     for tool in os.listdir(tools):
-        os.chmod(os.path.join(tools, tool), 0o755)
+        os.chmod(os.path.join(tools, tool), 0o700)  # this test's own, in a folder only it reads
     env = dict(os.environ, PATH=tools + os.pathsep + os.environ["PATH"], FAKE_STATE=fake,
                REGISTRY="111122223333.dkr.ecr.us-east-1.amazonaws.com", CLUSTER="reference-platform-airgap-1", REGION="us-east-1",
                E2E_RESULTS=os.path.join(work, "e2e-results.json"), FIRST_INSTANT_DIR=os.path.join(work, "first-instant"),
