@@ -75,6 +75,36 @@ variable "dns_firewall" {
   default     = true
 }
 
+variable "endpoint_policies" {
+  description = <<-EOT
+    Whether the seven endpoints carry their policies (ADR 27). Off only to
+    show the endpoint checks their violation: with it off every endpoint has
+    AWS's default policy, full access, and a pod reads a bucket that is not
+    ECR's and the node pulls from a repository outside the run's path.
+  EOT
+  type        = bool
+  default     = true
+}
+
+variable "eks_addon_registry_account" {
+  description = <<-EOT
+    The AWS account whose ECR holds EKS's own add-on images in the run's
+    region: the network plugin, kube-proxy, CoreDNS, the Pod Identity agent
+    and the EBS CSI driver are pulled from it through the ECR endpoints, so
+    their policy names it. AWS publishes one for each region ("View Amazon
+    container image registries for Amazon EKS add-ons" in the EKS user
+    guide); this is us-east-1's, and tests/e2e/aws.sh fails a run whose
+    kube-system images come from anywhere else.
+  EOT
+  type        = string
+  default     = "602401143452"
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.eks_addon_registry_account))
+    error_message = "eks_addon_registry_account is one AWS account id, twelve digits: never a wildcard."
+  }
+}
+
 variable "images" {
   description = <<-EOT
     The ECR repositories this run makes, by the image's original path

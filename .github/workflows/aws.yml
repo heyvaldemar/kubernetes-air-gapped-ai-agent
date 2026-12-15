@@ -5,6 +5,9 @@ name: The boundary on AWS
 # AWS services it needs reached through private endpoints, a resolver that
 # refuses every name outside AWS, and EKS whose API answers the runner's own
 # address only. tests/e2e/aws.sh tries the ways out, each beside a control.
+# Each endpoint answers this account's identities and what its policy names
+# (ADR 27): the same script asks S3 and ECR through them for what they do
+# not name.
 #
 # Phase 2, the agent on it: the model built, signed and given its AI-BOM on
 # the connected side, everything the cluster runs carried in one signed file
@@ -75,6 +78,12 @@ on:
         default: "false"
       dns_firewall:
         description: "false only to show the DNS check its violation (ADR 18)"
+        required: false
+        type: choice
+        options: ["true", "false"]
+        default: "true"
+      endpoint_policies:
+        description: "false only to show the endpoint checks their violation (ADR 27)"
         required: false
         type: choice
         options: ["true", "false"]
@@ -209,6 +218,9 @@ jobs:
           BOUNDARY: ${{ vars.IAM_PERMISSIONS_BOUNDARY }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
           DNS_FIREWALL: ${{ inputs.dns_firewall != 'false' }}
+          # On for every run but the one a dispatch turns off: the schedule
+          # has no inputs, and nothing but 'false' is off.
+          ENDPOINT_POLICIES: ${{ inputs.endpoint_policies != 'false' }}
           GPU_TYPES: ${{ inputs.gpu_types || 'g6.xlarge g5.xlarge' }}
         run: |
           ip="$(curl -fsS https://checkip.amazonaws.com | tr -d '\n')"
@@ -221,6 +233,7 @@ jobs:
               "iam_permissions_boundary": os.environ["BOUNDARY"],
               "operator_cidrs": [sys.argv[1] + "/32"],
               "dns_firewall": os.environ["DNS_FIREWALL"] == "true",
+              "endpoint_policies": os.environ["ENDPOINT_POLICIES"] == "true",
               "node_instance_type": sys.argv[2],
               "nodes": 2 if os.environ["WITH_HA"] == "true" else 1,
               "gpu_instance_types": os.environ["GPU_TYPES"].split(),
@@ -228,7 +241,7 @@ jobs:
           }, indent=1))
           PY
           aws s3 cp run.tfvars.json "s3://$BUCKET/airgap-runs/$RUN_ID.tfvars.json"
-          echo "agent: $AGENT, gpu: $WITH_GPU ($GPU_TYPES), ha: $WITH_HA, dns_firewall: $DNS_FIREWALL, node: $node x $(jq .nodes run.tfvars.json), repositories: $(jq '.images | length' run.tfvars.json)"
+          echo "agent: $AGENT, gpu: $WITH_GPU ($GPU_TYPES), ha: $WITH_HA, dns_firewall: $DNS_FIREWALL, endpoint_policies: $ENDPOINT_POLICIES, node: $node x $(jq .nodes run.tfvars.json), repositories: $(jq '.images | length' run.tfvars.json)"
 
       - name: Terraform init, one state per run
         env:
@@ -250,7 +263,8 @@ jobs:
 
       # With the agent, the file that crossed is checked and loaded into the
       # run's repositories, which hold nothing until then; without it, busybox
-      # alone, by digest.
+      # alone, by digest. Then the endpoint check's plant (ADR 27): the same
+      # busybox into the one repository outside the run's path.
       - name: Across the gap, into ECR
         run: |
           REGISTRY="$(terraform -chdir=aws output -raw registry)"; export REGISTRY
@@ -262,6 +276,7 @@ jobs:
           else
             ./scripts/aws.sh images
           fi
+          ./scripts/aws.sh outside
 
       - name: The cluster, from the operator's address
         run: |
@@ -307,7 +322,7 @@ jobs:
           E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
           VPC_CIDR: 10.42.0.0/16
         run: |
-          REGISTRY="$(terraform -chdir=aws output -raw registry)" REGION="$AWS_REGION" ./tests/e2e/aws.sh
+          REGISTRY="$(terraform -chdir=aws output -raw registry)" EKS_REGISTRY="$(terraform -chdir=aws output -raw eks_addon_registry)" REGION="$AWS_REGION" ./tests/e2e/aws.sh
 
       - name: Run the agent through the evals
         if: env.AGENT == 'true'

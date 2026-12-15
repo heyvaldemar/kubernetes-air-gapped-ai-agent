@@ -16,6 +16,20 @@ output "repositories" {
   value = { for k, r in aws_ecr_repository.this : k => r.repository_url }
 }
 
+output "outside" {
+  description = "The endpoint check's plant: a repository of this account outside the run's path."
+  value       = aws_ecr_repository.outside.repository_url
+}
+
+output "eks_addon_registry" {
+  description = "EKS's own registry in the region, where the add-ons' images come from."
+  value       = "${var.eks_addon_registry_account}.dkr.ecr.${var.region}.amazonaws.com"
+}
+
+output "endpoint_policies" {
+  value = var.endpoint_policies
+}
+
 output "vpc_id" {
   value = aws_vpc.this.id
 }
