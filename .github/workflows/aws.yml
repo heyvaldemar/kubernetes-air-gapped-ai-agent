@@ -324,6 +324,17 @@ jobs:
         run: |
           REGISTRY="$(terraform -chdir=aws output -raw registry)" EKS_REGISTRY="$(terraform -chdir=aws output -raw eks_addon_registry)" REGION="$AWS_REGION" ./tests/e2e/aws.sh
 
+      # What a new pod reaches before its NetworkPolicies are applied (ADR 26,
+      # "On EKS"), in the mode the cluster was made in, standard: measured,
+      # not judged, since AWS documents that a pod starts with everything
+      # allowed there.
+      - name: A pod's first instant, in standard mode
+        env:
+          E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
+          FIRST_INSTANT_DIR: ${{ runner.temp }}/first-instant
+        run: |
+          REGISTRY="$(terraform -chdir=aws output -raw registry)" REGION="$AWS_REGION" ./tests/e2e/aws-first-instant.sh standard
+
       - name: Run the agent through the evals
         if: env.AGENT == 'true'
         env:
@@ -493,6 +504,23 @@ jobs:
           terraform -chdir=aws apply -input=false -auto-approve -var-file="$PWD/run.tfvars.json" -var gpu=false
           echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
 
+      # The last thing the run asks of the cluster (ADR 26, "On EKS"): a
+      # second apply turns the network plugin to strict, the nodes' agents
+      # start again, and the same pods are started again. In strict a pod
+      # new to its node that gets any answer from what its policy refuses
+      # fails the run. Last, because in strict a new pod that no policy
+      # selects stays closed, and nothing here gives every namespace its
+      # policies: only Vault's release follows, which starts no pod. And
+      # after the GPU node's last apply, which would turn the mode back.
+      - name: A pod's first instant, in strict mode
+        env:
+          E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
+          FIRST_INSTANT_DIR: ${{ runner.temp }}/first-instant
+        run: |
+          terraform -chdir=aws apply -input=false -auto-approve -var-file="$PWD/run.tfvars.json" -var network_policy_mode=strict
+          kubectl -n kube-system rollout status daemonset/aws-node --timeout=300s
+          REGISTRY="$(terraform -chdir=aws output -raw registry)" REGION="$AWS_REGION" ./tests/e2e/aws-first-instant.sh strict
+
       - name: What the cluster looked like
         if: failure()
         run: |
@@ -517,6 +545,7 @@ jobs:
             .cache/airgap/mcp-audit.jsonl
             ${{ runner.temp }}/capacity
             ${{ runner.temp }}/ec2
+            ${{ runner.temp }}/first-instant
           if-no-files-found: ignore
           retention-days: 90
 

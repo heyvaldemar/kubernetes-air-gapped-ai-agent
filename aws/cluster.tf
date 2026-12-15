@@ -84,9 +84,15 @@ resource "aws_eks_access_policy_association" "operator" {
 # does on kind: without enableNetworkPolicy they would be accepted and
 # enforce nothing. The Pod Identity agent hands Kyverno its role's
 # credential (admission.tf), from EKS Auth through its endpoint.
+#
+# How a new pod starts is the plugin's enforcing mode (ADR 26, "On EKS"):
+# standard, with everything allowed until its policies are applied, or
+# strict, with everything denied until then. It is written out here, the
+# default as well, so that a run says which it measured and a second apply
+# can turn it (network_policy_mode).
 resource "aws_eks_addon" "before_nodes" {
   for_each = {
-    vpc-cni                = jsonencode({ enableNetworkPolicy = "true" })
+    vpc-cni                = jsonencode({ enableNetworkPolicy = "true", env = { NETWORK_POLICY_ENFORCING_MODE = var.network_policy_mode } })
     kube-proxy             = null
     eks-pod-identity-agent = null
   }
