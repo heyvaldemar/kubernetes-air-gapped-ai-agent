@@ -757,5 +757,16 @@
   "event": "workflow_dispatch",
   "path": "aws/49624175951-1",
   "run": 49624175951
+ },
+ {
+  "artifact_sha256": "cb08022a3563603a37058a883227ea4aeb66e6d1002d7b79c627a1862dc812b9",
+  "attempt": 1,
+  "cloud": "aws",
+  "commit": "bd1ac795f36d8ec1fbe3ad389f819199187519c0",
+  "conclusion": "failure",
+  "created_at": "2026-12-15T19:36:55Z",
+  "event": "workflow_dispatch",
+  "path": "aws/49629360411-1",
+  "run": 49629360411
  }
 ]
