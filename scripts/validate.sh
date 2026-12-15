@@ -58,8 +58,23 @@
 #                 names outside AWS and fails closed, the API from the
 #                 operator's /32, every role under the boundary, the GPU
 #                 node in every zone that offers each of its types and in
-#                 no subnet with a public address); and the workflow runs
-#                 on main only and reads no stored secret
+#                 no subnet with a public address, and every endpoint under
+#                 a policy: S3 for ECR's layer bucket alone, ECR for pulls
+#                 from this run's repositories and EKS's registry, each
+#                 interface endpoint for this account's identities alone,
+#                 and none planned for a service that takes no policy,
+#                 ADR 27); and the workflow runs on main only and reads no
+#                 stored secret
+#   endpoints     the endpoints' policies on a run (ADR 27): on for the
+#                 schedule and for every dispatch that does not say false;
+#                 the plant copied outside the run's path before the node
+#                 is asked to pull it; and tests/e2e/aws-endpoints.sh
+#                 passes tests/static/aws-endpoints.sh on answers made up
+#                 for it (403 is the refusal; the object given, the pod
+#                 running, no answer, a missing object or image, a timeout
+#                 and a failed credential never are), and tests/e2e/aws.sh
+#                 asks it from the pod and from the node, each beside its
+#                 control
 #   gpu           the AWS run EC2 gives no GPU (ADR 19, 2026-11-11): the
 #                 GPU step survives only the failure scripts/aws.sh capacity
 #                 passes; the miss is said and counted by a step GitHub's
@@ -631,7 +646,38 @@ CARDS
   if ! out="$(cd aws && terraform init -backend=false -input=false -lockfile=readonly >/dev/null 2>&1 && terraform test -no-color 2>&1)"; then
     echo "aws/'s tests failed: $(grep -E 'Error|error_message|Failure' <<<"$out" | head -5 | tr '\n' ' ')"; ok=1
   fi
-  [ "$ok" = 0 ] && echo "the VPC declares no way out, the resolver refuses names outside AWS and fails closed, the API answers the operator alone, and the run is main's, with no stored secret"
+  [ "$ok" = 0 ] && echo "the VPC declares no way out, the resolver refuses names outside AWS and fails closed, every endpoint is under a policy, the API answers the operator alone, and the run is main's, with no stored secret"
+  return "$ok"
+}
+
+check_endpoints() {
+  local ok=0 out
+  # The endpoints' policies on a run (ADR 27): on for every run but the one
+  # a dispatch turns off, the plant copied before the cluster is asked for
+  # it, EKS's registry handed to the check, and the check's rule shown the
+  # answers it must refuse. The policies themselves are check "aws"'s, in
+  # aws/'s Terraform tests.
+  python3 - <<'PY' || ok=1
+import sys
+wf = open(".github/workflows/aws.yml").read()
+up = wf.partition("\n  up:\n")[2].partition("\n  down:\n")[0]
+def step(name):
+    return up.partition("      - name: %s\n" % name)[2].partition("\n      - name:")[0] + "\n"
+bad = []
+if "          ENDPOINT_POLICIES: ${{ inputs.endpoint_policies != 'false' }}\n" not in step("The run's variables") \
+        or '              "endpoint_policies": os.environ["ENDPOINT_POLICIES"] == "true",\n' not in step("The run's variables"):
+    bad.append("on for the schedule and for every dispatch that does not say false")
+if not step("Across the gap, into ECR").rstrip().endswith("./scripts/aws.sh outside"):
+    bad.append("the plant copied outside the run's path once the run's own images are in")
+if 'EKS_REGISTRY="$(terraform -chdir=aws output -raw eks_addon_registry)"' not in step("The boundary, tried from inside"):
+    bad.append("EKS's own registry, as the policy names it, handed to the check")
+if bad:
+    print("the endpoints' policies on an AWS run: not " + "; not ".join(bad)); sys.exit(1)
+PY
+  if ! out="$(bash tests/static/aws-endpoints.sh 2>&1)"; then
+    echo "the endpoint rule's tests failed: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
+  fi
+  [ "$ok" = 0 ] && echo "a request through an endpoint for what its policy does not name must be refused, and no answer is never the refusal: $(grep -c '^PASS' <<<"$out") cases hold, on a run whose policies are on unless a dispatch says false"
   return "$ok"
 }
 
@@ -1071,7 +1117,7 @@ check_nodeloss() {
 }
 
 checks=("$@")
-[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws gpu gke aks mlbom results status params nodeloss)
+[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws endpoints gpu gke aks mlbom results status params nodeloss)
 failed=()
 for c in "${checks[@]}"; do
   echo "-- $c"

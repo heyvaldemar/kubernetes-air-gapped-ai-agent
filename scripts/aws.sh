@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aws.sh <repositories|login|images|sweep|volumes|residue|cost|refused|launches|capacity|missed> - the parts of the AWS
+# aws.sh <repositories|login|images|outside|sweep|volumes|residue|cost|refused|launches|capacity|missed> - the parts of the AWS
 # run (ADR 18) that are not Terraform. .github/workflows/aws.yml calls them;
 # each reads the environment the workflow sets: AWS_REGION, TF_STATE_BUCKET,
 # CLUSTER (the run's cluster name), and REGISTRY, the account's ECR.
@@ -13,6 +13,10 @@
 #            digest airgap/images.txt pins, the connected side, before
 #            anything inside can ask for it. With the agent, the bundle
 #            carries everything instead (bundle.sh load)
+#   outside  the endpoint check's plant (ADR 27): busybox copied from the
+#            run's own repository into the one aws/ecr.tf makes outside the
+#            run's path, by the same digest, from the connected side.
+#            tests/e2e/aws.sh then asks the node to pull it from there
 #   sweep    destroy this workflow's own runs that an earlier run left: any
 #            state under airgap-runs/ older than three hours that still holds
 #            resources. The other repository's sweeper reads runs/ only
@@ -82,6 +86,15 @@ case "${1:-}" in
     got="$(oras manifest fetch --descriptor "$REGISTRY/$CLUSTER/$repo:$tag" | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')"
     [ "$got" = "${src#*@}" ] || { echo "$repo: ECR holds $got, the pin is ${src#*@}" >&2; exit 1; }
     say "$repo copied into $REGISTRY/$CLUSTER/$repo, by digest $got"
+    ;;
+  outside)
+    : "${REGISTRY:?}" "${CLUSTER:?}"
+    src="$(grep -E '^docker.io/library/busybox:' "$ROOT/airgap/images.txt")"
+    repo="${src%%:*}"; tag="${src#*:}"; tag="${tag%@*}"; digest="${src#*@}"
+    oras cp "$REGISTRY/$CLUSTER/$repo@$digest" "$REGISTRY/$CLUSTER-outside/$repo:$tag" >/dev/null
+    got="$(oras manifest fetch --descriptor "$REGISTRY/$CLUSTER-outside/$repo:$tag" | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')"
+    [ "$got" = "$digest" ] || { echo "$repo: the repository outside the run's path holds $got, the pin is $digest" >&2; exit 1; }
+    say "$repo copied into $REGISTRY/$CLUSTER-outside/$repo, outside the run's path, by digest $got"
     ;;
   sweep)
     : "${TF_STATE_BUCKET:?}" "${AWS_REGION:?}"
@@ -310,5 +323,5 @@ PY
     done
     python3 "$ROOT/scripts/ec2-capacity.py" streak "$runs" "$GITHUB_RUN_NUMBER" "${GPU_MISSES_IN_A_ROW:-2}" 6
     ;;
-  *) echo "usage: aws.sh <repositories|login|images|sweep|volumes|residue|cost|refused|launches|capacity|missed>" >&2; exit 2 ;;
+  *) echo "usage: aws.sh <repositories|login|images|outside|sweep|volumes|residue|cost|refused|launches|capacity|missed>" >&2; exit 2 ;;
 esac

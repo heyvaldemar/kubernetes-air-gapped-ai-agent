@@ -30,6 +30,11 @@ mock_provider "aws" {
   mock_resource "aws_launch_template" {
     defaults = { id = "lt-0123456789abcdef0", latest_version = 1 }
   }
+  # AWS's answer for each service an endpoint is made for: it takes an
+  # endpoint policy (ADR 27).
+  mock_data "aws_vpc_endpoint_service" {
+    defaults = { vpc_endpoint_policy_supported = true }
+  }
 }
 
 variables {
@@ -67,6 +72,140 @@ run "aws_reached_privately" {
     condition     = aws_vpc_security_group_ingress_rule.endpoints_https.cidr_ipv4 == "10.42.0.0/16" && aws_vpc_security_group_ingress_rule.endpoints_https.from_port == 443 && aws_vpc_security_group_ingress_rule.endpoints_https.to_port == 443
     error_message = "the endpoints answer HTTPS from the VPC and nothing else"
   }
+}
+
+# ADR 27: what may be asked through each endpoint. An endpoint with no policy
+# has AWS's default, full access, for any account's identity.
+run "the_s3_gateway_gives_ecrs_layers_and_nothing_else" {
+  command = plan
+
+  assert {
+    condition     = length(jsondecode(aws_vpc_endpoint.s3.policy).Statement) == 1
+    error_message = "the S3 gateway endpoint's policy is one statement"
+  }
+  assert {
+    condition     = alltrue([for s in jsondecode(aws_vpc_endpoint.s3.policy).Statement : s.Effect == "Allow" && join(" ", flatten([s.Action])) == "s3:GetObject" && join(" ", flatten([s.Resource])) == "arn:aws:s3:::prod-us-east-1-starport-layer-bucket/*"])
+    error_message = "through the S3 gateway endpoint: GetObject on ECR's layer bucket in the region, no other action and no other bucket"
+  }
+}
+
+run "the_ecr_endpoints_give_pulls_from_this_run_and_from_eks" {
+  command = plan
+
+  assert {
+    condition     = aws_vpc_endpoint.interface["ecr.api"].policy == aws_vpc_endpoint.interface["ecr.dkr"].policy
+    error_message = "ECR's two endpoints carry one policy, as AWS recommends"
+  }
+  assert {
+    condition = alltrue(flatten([
+      for s in jsondecode(aws_vpc_endpoint.interface["ecr.dkr"].policy).Statement : [
+        for a in flatten([s.Action]) : contains(["ecr:GetAuthorizationToken", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability", "ecr:DescribeImages", "ecr:ListImages"], a)
+      ]
+    ]))
+    error_message = "through ECR's endpoints images are read; nothing is pushed, deleted or changed"
+  }
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_vpc_endpoint.interface["ecr.dkr"].policy).Statement :
+      join(" ", flatten([s.Action])) == "ecr:GetAuthorizationToken" || contains(["arn:aws:ecr:us-east-1:123456789012:repository/reference-platform-airgap-12345678901/*", "arn:aws:ecr:us-east-1:602401143452:repository/*"], join(" ", flatten([s.Resource])))
+    ])
+    error_message = "pulls are from this run's repositories and from EKS's own registry in the region, no other repository of this account or of any other"
+  }
+  assert {
+    condition = alltrue([
+      for s in jsondecode(aws_vpc_endpoint.interface["ecr.dkr"].policy).Statement :
+      join(" ", flatten([s.Resource])) != "arn:aws:ecr:us-east-1:602401143452:repository/*" || length(setsubtract(flatten([s.Action]), ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"])) == 0
+    ])
+    error_message = "from EKS's registry the node pulls, with the two actions its role holds, and nothing more"
+  }
+  assert {
+    condition     = !startswith(aws_ecr_repository.outside.name, "${var.cluster_name}/") && startswith(aws_ecr_repository.outside.name, "reference-platform-airgap-12345678901-outside/")
+    error_message = "the endpoint check's plant is a repository of this account that the policy's path does not cover"
+  }
+}
+
+run "every_interface_endpoint_answers_this_account_alone" {
+  command = plan
+
+  assert {
+    condition = alltrue(flatten([
+      for e in aws_vpc_endpoint.interface : [
+        for s in jsondecode(e.policy).Statement : s.Effect == "Allow" && try(s.Condition.StringEquals["aws:PrincipalAccount"], "") == "123456789012"
+      ]
+    ]))
+    error_message = "every statement on every interface endpoint allows, and allows this account's identities alone"
+  }
+  assert {
+    condition = alltrue(flatten([
+      for name, e in aws_vpc_endpoint.interface : [
+        for s in jsondecode(e.policy).Statement : [for a in flatten([s.Action]) : startswith(a, "${split(".", name)[0]}:")]
+      ]
+    ]))
+    error_message = "no endpoint's policy names an action of another service, or every action of every service"
+  }
+  assert {
+    condition     = join(" ", flatten([for s in jsondecode(aws_vpc_endpoint.interface["sts"].policy).Statement : s.Action])) == "sts:GetCallerIdentity"
+    error_message = "through STS's endpoint a caller learns who it is; no role is asked for"
+  }
+  assert {
+    condition     = join(" ", flatten([for s in jsondecode(aws_vpc_endpoint.interface["eks"].policy).Statement : [s.Action, s.Resource]])) == "eks:DescribeCluster arn:aws:eks:us-east-1:123456789012:cluster/reference-platform-airgap-12345678901"
+    error_message = "through EKS's endpoint: DescribeCluster on this run's cluster"
+  }
+  assert {
+    condition     = join(" ", flatten([for s in jsondecode(aws_vpc_endpoint.interface["eks-auth"].policy).Statement : [s.Action, s.Resource]])) == "eks-auth:AssumeRoleForPodIdentity arn:aws:eks:us-east-1:123456789012:cluster/reference-platform-airgap-12345678901"
+    error_message = "through EKS Auth's endpoint: a Pod Identity credential in this run's cluster"
+  }
+  assert {
+    condition     = join(" ", flatten([for s in jsondecode(aws_vpc_endpoint.interface["ec2"].policy).Statement : s.Action])) == "ec2:*"
+    error_message = "through EC2's endpoint: EC2's actions, which each caller's own role narrows"
+  }
+}
+
+# The one run that shows the endpoint checks their violation.
+run "endpoint_policies_off_is_the_violation" {
+  command = plan
+
+  variables {
+    endpoint_policies = false
+  }
+
+  assert {
+    condition     = output.endpoint_policies == false
+    error_message = "with endpoint_policies off the endpoints are left AWS's default policy, and the run says so"
+  }
+}
+
+# A service that takes no endpoint policy would give full access in silence.
+run "a_service_that_takes_no_endpoint_policy_is_refused" {
+  command = plan
+
+  override_data {
+    target = data.aws_vpc_endpoint_service.interface["sts"]
+    values = { vpc_endpoint_policy_supported = false }
+  }
+
+  expect_failures = [aws_vpc_endpoint.interface]
+}
+
+run "an_s3_gateway_that_takes_no_endpoint_policy_is_refused" {
+  command = plan
+
+  override_data {
+    target = data.aws_vpc_endpoint_service.s3
+    values = { vpc_endpoint_policy_supported = false }
+  }
+
+  expect_failures = [aws_vpc_endpoint.s3]
+}
+
+run "an_add_on_registry_that_is_every_account_is_refused" {
+  command = plan
+
+  variables {
+    eks_addon_registry_account = "*"
+  }
+
+  expect_failures = [var.eks_addon_registry_account]
 }
 
 run "no_name_lookup_out" {

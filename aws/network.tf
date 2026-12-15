@@ -97,13 +97,25 @@ resource "aws_route_table_association" "gpu" {
 }
 
 # ECR keeps image layers in S3, so the nodes reach S3 too: through a gateway
-# endpoint, a prefix list in the route tables, at no cost.
+# endpoint, a prefix list in the route tables, at no cost. The prefix list
+# is all of S3 in the region; the endpoint's policy is what holds a request
+# to ECR's one bucket (endpoint-policies.tf, ADR 27). With endpoint_policies
+# off the endpoint has AWS's default, full access: the one run that shows
+# the endpoint checks their violation.
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = aws_vpc.this.id
   service_name      = "com.amazonaws.${var.region}.s3"
   vpc_endpoint_type = "Gateway"
   route_table_ids   = aws_route_table.private[*].id
+  policy            = var.endpoint_policies ? local.s3_endpoint_policy : null
   tags              = { Name = "${var.cluster_name}-s3" }
+
+  lifecycle {
+    precondition {
+      condition     = data.aws_vpc_endpoint_service.s3.vpc_endpoint_policy_supported
+      error_message = "AWS says S3's gateway endpoint takes no endpoint policy here: it would give full access whatever the policy says."
+    }
+  }
 }
 
 resource "aws_security_group" "endpoints" {
@@ -130,5 +142,15 @@ resource "aws_vpc_endpoint" "interface" {
   subnet_ids          = aws_subnet.private[*].id
   security_group_ids  = [aws_security_group.endpoints.id]
   private_dns_enabled = true
-  tags                = { Name = "${var.cluster_name}-${each.value}" }
+  # An endpoint added to the list with no policy written for it is no plan
+  # at all: the lookup fails.
+  policy = var.endpoint_policies ? local.interface_endpoint_policies[each.value] : null
+  tags   = { Name = "${var.cluster_name}-${each.value}" }
+
+  lifecycle {
+    precondition {
+      condition     = data.aws_vpc_endpoint_service.interface[each.value].vpc_endpoint_policy_supported
+      error_message = "AWS says the ${each.value} endpoint takes no endpoint policy here: it would give full access whatever the policy says."
+    }
+  }
 }
