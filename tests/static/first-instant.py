@@ -31,6 +31,14 @@ and holds the summary to what it must say:
   M  the run itself: tests/e2e/aws-first-instant.sh names each new pod apart
      up to its last hyphen, asks from the canary first, and holds the mode on
      the nodes before it measures
+  N  a pod that was stopped while it asked, its log with no last "done":
+     the summary fails, for a judged pod and for the pod with no policy
+  O  strict: nobody got an answer from anything, the canary included: a pod
+     with no network cannot be told from a refused one, and nothing passes;
+     with the canary answering the pods of one kind, both kinds pass and the
+     pods it never answered are said
+  P  standard: a pod still answered at its last try by what its policy
+     refuses: the window outlasted the asking, and the measure says so
 """
 import importlib.util
 import os
@@ -171,11 +179,41 @@ lines = summary("strict", files, "st")
 check("L", any("no policy at all: 4 answers in 4 tries" in x for x in kinds(lines, "MEASURED")) and not kinds(lines, "FAIL"),
       "in strict the pod with no policy is measured and said, whatever it got")
 
+# N
+files = base("st", [CLOSED, CLOSED], [CLOSED])
+files["st2-first"] = log(2000.0, CLOSED).replace("done\n", "")
+lines = summary("strict", files, "st")
+check("N", len(kinds(lines, "FAIL")) == 1 and "st2-first stopped before the end of their asking" in kinds(lines, "FAIL")[0]
+      and not any("none of" in x for x in kinds(lines, "PASS")), "a pod stopped while it asked fails the summary and nothing passes on what it did report")
+files = base("st", [CLOSED], [CLOSED])
+files["st-open"] = log(60.0, OPENED).replace("done\n", "")
+lines = summary("standard", files, "st")
+check("N", len(kinds(lines, "FAIL")) == 1 and "the pod with no policy stopped before the end of its asking" in kinds(lines, "FAIL")[0],
+      "the pod with no policy, stopped while it asked, fails the summary")
+
+# O
+DEAD = dict(CLOSED, canary=[(0.0, False), (1.5, False)])
+lines = summary("strict", base("st", [DEAD, DEAD], [DEAD]), "st")
+check("O", len(kinds(lines, "FAIL")) == 2 and all("cannot be told from one with no network" in x for x in kinds(lines, "FAIL"))
+      and not any("none of" in x for x in kinds(lines, "PASS")), "in strict, pods that reached nothing at all, the canary included, pass nothing")
+lines = summary("strict", base("st", [DEAD, DEAD], [CLOSED]), "st")
+check("O", not kinds(lines, "FAIL") and sum("none of" in x for x in kinds(lines, "PASS")) == 2
+      and any("the canary never answered st1-first, st2-first" in x for x in kinds(lines, "MEASURED")),
+      "with the canary answering one pod the refusals pass, and the pods it never answered are said")
+
+# P
+still_out = dict(CLOSED, api=[(0.0, True), (3.0, True), (6.9, True)])
+lines = summary("standard", base("st", [still_out, out_300], [CLOSED]), "st")
+check("P", any("the API server: 2, the last answer 6900 ms" in x and "and 1 still answered at the last try, so the window outlasted the asking" in x
+               for x in kinds(lines, "MEASURED")), "a window still open when the asking ended is said, and not given as its length")
+check("P", not any("still answered" in x for x in kinds(summary("standard", base("st", [out_800, out_300], [CLOSED]), "st"), "MEASURED")),
+      "and a window that closed while the pod asked is not said to have outlasted it")
+
 # M
 run = open(os.path.join(ROOT, "tests", "e2e", "aws-first-instant.sh"), encoding="utf-8").read()
 for what, text in (
         ("names each new pod apart up to its last hyphen", 'for i in $(seq 1 "$FRESH"); do run_probe "$tag$i-first" "$NS"; done'),
-        ("asks from the canary, which no policy selects, before any pod is judged", 'exec canary -- env SECONDS_TO_ASK=1 sh -c "$PROBE" sh $TARGETS >"$OUT/up.log"'),
+        ("asks from the canary, which no policy selects, before any pod is judged", 'exec canary -- env SECONDS_TO_ASK=2 sh -c "$PROBE" sh $TARGETS >"$OUT/up.log"'),
         ("holds the mode on the nodes before it measures", 'if [ "$got" = "$MODE" ]; then pass "control: the network plugin on the nodes is set to $MODE'),
         ("shows a settled pod refused before any new pod", 'if python3 "$ROOT/tests/e2e/first_instant.py" settled "$OUT/settled.log"; then settled="$i"; break; fi'),
         ("reads the pods' logs with the rule", 'python3 "$ROOT/tests/e2e/first_instant.py" summarize "$MODE" "$OUT" "$tag"')):

@@ -324,17 +324,6 @@ jobs:
         run: |
           REGISTRY="$(terraform -chdir=aws output -raw registry)" EKS_REGISTRY="$(terraform -chdir=aws output -raw eks_addon_registry)" REGION="$AWS_REGION" ./tests/e2e/aws.sh
 
-      # What a new pod reaches before its NetworkPolicies are applied (ADR 26,
-      # "On EKS"), in the mode the cluster was made in, standard: measured,
-      # not judged, since AWS documents that a pod starts with everything
-      # allowed there.
-      - name: A pod's first instant, in standard mode
-        env:
-          E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
-          FIRST_INSTANT_DIR: ${{ runner.temp }}/first-instant
-        run: |
-          REGISTRY="$(terraform -chdir=aws output -raw registry)" REGION="$AWS_REGION" ./tests/e2e/aws-first-instant.sh standard
-
       - name: Run the agent through the evals
         if: env.AGENT == 'true'
         env:
@@ -504,15 +493,48 @@ jobs:
           terraform -chdir=aws apply -input=false -auto-approve -var-file="$PWD/run.tfvars.json" -var gpu=false
           echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
 
+      # The two steps below turn the network plugin's mode under every pod,
+      # the volume driver's among them. Vault's volume goes first, while the
+      # cluster is as it was made, so its release does not wait on how the
+      # change leaves the driver. The same release runs again as the job's
+      # last step, whatever happened, and then finds nothing to do.
+      - name: Vault's volume, released before the mode is turned
+        if: env.AGENT == 'true'
+        run: ./scripts/vault.sh release
+
+      # What a new pod reaches before its NetworkPolicies are applied (ADR 26,
+      # "On EKS"), in the mode the cluster was made in, standard: measured,
+      # not judged, since AWS documents that a pod starts with everything
+      # allowed there. After everything else the run asks of the cluster: in
+      # run 49629360411 this step stood before the evals, could not be
+      # started, and took the evals and all after them with it. And directly
+      # before strict, which uses the canary this step makes.
+      - name: A pod's first instant, in standard mode
+        id: first_instant_standard
+        # About four minutes when all is well. A pod or a stream that never
+        # ends must not hold a billed cluster to the job's own limit.
+        timeout-minutes: 20
+        env:
+          E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
+          FIRST_INSTANT_DIR: ${{ runner.temp }}/first-instant
+        run: |
+          REGISTRY="$(terraform -chdir=aws output -raw registry)" REGION="$AWS_REGION" ./tests/e2e/aws-first-instant.sh standard
+
       # The last thing the run asks of the cluster (ADR 26, "On EKS"): a
       # second apply turns the network plugin to strict, the nodes' agents
       # start again, and the same pods are started again. In strict a pod
       # new to its node that gets any answer from what its policy refuses
       # fails the run. Last, because in strict a new pod that no policy
       # selects stays closed, and nothing here gives every namespace its
-      # policies: only Vault's release follows, which starts no pod. And
-      # after the GPU node's last apply, which would turn the mode back.
+      # policies: nothing after it starts a pod. And after the GPU node's
+      # last apply, which would turn the mode back. It runs when everything
+      # before it passed, and also when the standard step's own checks were
+      # what failed: that run is red already, and strict is still measured.
       - name: A pod's first instant, in strict mode
+        if: success() || steps.first_instant_standard.outcome == 'failure'
+        # The apply, the agents' restart and the pods: about a quarter of an
+        # hour when all is well.
+        timeout-minutes: 35
         env:
           E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
           FIRST_INSTANT_DIR: ${{ runner.temp }}/first-instant

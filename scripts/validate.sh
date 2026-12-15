@@ -81,10 +81,28 @@
 #                 (a window in standard is measured and counted from the
 #                 pod's own start; one answer in strict fails; a pod that
 #                 reported nothing, a target silent for everybody and a
-#                 settled pod that never asked are never a refusal); and the
-#                 run measures standard while the cluster is in it, turns
-#                 strict by a second apply last of all, after the GPU
-#                 node's, and starts no pod after it
+#                 settled pod that never asked are never a refusal; a log cut
+#                 short fails; pods that reached nothing at all, the canary
+#                 included, never pass in strict; a window that outlasts the
+#                 asking is said to); and the
+#                 run releases Vault's volume, measures standard and turns
+#                 strict by a second apply, in a row and last of all, after
+#                 the GPU node's apply, each of the two under a limit of
+#                 its own, and starts no pod after it
+#   firstinstantrun  the same script started by its path and run to its end
+#                 (tests/static/first-instant-run.py) on a cluster made up
+#                 for it, a kubectl and an nc: standard ends 0 with its
+#                 window measured and the canary left for strict, strict
+#                 ends 0, a strict that lets a new pod out ends 1, strict
+#                 asked of nodes in standard ends 1 and starts no pod, a
+#                 pod the cluster did not take fails the run, a reading of
+#                 the logs that stops fails it, and strict with no canary
+#                 left by standard fails at once and makes none
+#   runnable      every script a workflow, the Makefile or another script
+#                 runs by its path is there and executable
+#                 (tests/static/runnable.py, shown trees made up for it): a
+#                 file of mode 644 is refused by the kernel, exit 126,
+#                 which stopped AWS run 49629360411 at its first new step
 #   gpu           the AWS run EC2 gives no GPU (ADR 19, 2026-11-11): the
 #                 GPU step survives only the failure scripts/aws.sh capacity
 #                 passes; the miss is said and counted by a step GitHub's
@@ -694,9 +712,12 @@ PY
 check_firstinstant() {
   local ok=0 out
   # A pod's first instant on EKS (ADR 26, "On EKS"): the reading of the pods'
-  # logs shown the logs it must not pass, and the run held to measuring
-  # standard while the cluster is in it and strict last of all, after the GPU
-  # node's last apply and with nothing after it that starts a pod.
+  # logs shown the logs it must not pass, and the run held to three steps in
+  # a row after the GPU node's last apply: Vault's volume released while the
+  # cluster is as it was made, standard measured, strict turned and measured,
+  # with nothing after them that starts a pod. Standard stands there and not
+  # before the evals: in run 49629360411 it could not be started and took
+  # the evals with it.
   if ! out="$(python3 tests/static/first-instant.py 2>&1)"; then
     echo "the first-instant reading's tests failed: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
   fi
@@ -708,20 +729,26 @@ names = re.findall(r"(?m)^      - name: (.+)$", up)
 def step(name):
     return up.partition("      - name: %s\n" % name)[2].partition("\n      - name:")[0] + "\n"
 bad = []
-standard, strict = "A pod's first instant, in standard mode", "A pod's first instant, in strict mode"
-if names.count(standard) != 1 or names.count(strict) != 1:
-    bad.append("one step for each mode")
+release, standard, strict = "Vault's volume, released before the mode is turned", "A pod's first instant, in standard mode", "A pod's first instant, in strict mode"
+if names.count(standard) != 1 or names.count(strict) != 1 or names.count(release) != 1:
+    bad.append("one step for each mode, and one before them that releases Vault's volume")
 else:
-    if "./tests/e2e/aws-first-instant.sh standard\n" not in step(standard) or "network_policy_mode" in step(standard) or "\n        if:" in step(standard):
-        bad.append("standard measured on every run, in the mode the cluster was made in")
+    if ("./tests/e2e/aws-first-instant.sh standard\n" not in step(standard) or "network_policy_mode" in step(standard)
+            or "        if:" in step(standard) or "continue-on-error" in step(standard) or "        id: first_instant_standard\n" not in step(standard)):
+        bad.append("standard measured on every run that got so far, in the mode the cluster was made in, its failed control the run's own")
+    if "        timeout-minutes: 20\n" not in step(standard) or "        timeout-minutes: 35\n" not in step(strict):
+        bad.append("each of the two steps given its own limit, well under the job's: a pod or a stream that never ends must not hold a billed cluster")
     turn = ('          terraform -chdir=aws apply -input=false -auto-approve -var-file="$PWD/run.tfvars.json" -var network_policy_mode=strict\n'
             "          kubectl -n kube-system rollout status daemonset/aws-node --timeout=300s\n")
     if turn not in step(strict) or not step(strict).partition(turn)[2].rstrip().endswith("./tests/e2e/aws-first-instant.sh strict"):
         bad.append("strict turned by a second apply, the nodes' agents started again, then measured")
-    if "\n        if:" in step(strict) or "continue-on-error" in step(strict):
-        bad.append("the strict step's failure the run's own")
-    if names.index(standard) > names.index("Run the agent through the evals") or names.index(strict) < names.index("The GPU node, taken away"):
-        bad.append("standard before the agent runs, strict after the GPU node's last apply, which would turn the mode back")
+    if (step(strict).count("        if:") != 1 or "        if: success() || steps.first_instant_standard.outcome == 'failure'\n" not in step(strict)
+            or "continue-on-error" in step(strict)):
+        bad.append("strict measured when everything before it passed or the standard step alone failed, and its failure the run's own")
+    if "        if: env.AGENT == 'true'\n" not in step(release) or "        run: ./scripts/vault.sh release\n" not in step(release):
+        bad.append("Vault's volume released before the mode is turned, on every run that has a Vault")
+    if names[max(names.index(strict) - 3, 0):names.index(strict)] != ["The GPU node, taken away", release, standard]:
+        bad.append("Vault's release, standard and strict in a row after the GPU node's last apply, which would turn the mode back: the evals and the drills are over, and strict finds the canary standard made")
     if names[names.index(strict) + 1:] != ["What the cluster looked like", "Keep the checks", "Keep the larger model's evals", "Vault's volume, released before the destroy"]:
         bad.append("nothing after strict that starts a pod: only the failure's dump, the uploads and Vault's release")
     if wf.count("network_policy_mode") != 1:
@@ -732,6 +759,29 @@ if bad:
     print("a pod's first instant on an AWS run: not " + "; not ".join(bad)); sys.exit(1)
 PY
   [ "$ok" = 0 ] && echo "a pod's first instant on EKS is measured in standard and held in strict, last of all: $(grep -c '^PASS' <<<"$out") cases hold, and a pod that reported nothing is never counted as refused"
+  return "$ok"
+}
+
+check_firstinstantrun() {
+  local ok=0 out
+  # The same script, started by its path and run to its end on a cluster made
+  # up for it (ADR 26, "On EKS"): until AWS run 49629360411 nothing had
+  # started it, and it stopped there on its first line.
+  if ! out="$(python3 tests/static/first-instant-run.py 2>&1)"; then
+    echo "the first-instant script, run whole: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
+  fi
+  [ "$ok" = 0 ] && echo "tests/e2e/aws-first-instant.sh starts by its path and runs to its end on a made-up cluster: standard and strict end 0; a strict that leaks, a wrong mode, a pod the cluster did not take, a reading that stops and a missing canary end 1 ($(grep -c '^PASS' <<<"$out") cases)"
+  return "$ok"
+}
+
+check_runnable() {
+  local ok=0 out
+  # A script run by its path must be executable: no other check reads a
+  # file's mode, and a script only a paid run calls is first started there.
+  if ! out="$(python3 tests/static/runnable.py 2>&1)"; then
+    echo "scripts run by their path: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
+  fi
+  [ "$ok" = 0 ] && echo "every script a workflow, the Makefile or another script runs by its path is there and executable, and the rule holds on $(grep -c '^PASS  [A-G]  ' <<<"$out") trees made up for it"
   return "$ok"
 }
 
@@ -1171,7 +1221,7 @@ check_nodeloss() {
 }
 
 checks=("$@")
-[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws endpoints firstinstant gpu gke aks mlbom results status params nodeloss)
+[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws endpoints firstinstant firstinstantrun runnable gpu gke aks mlbom results status params nodeloss)
 failed=()
 for c in "${checks[@]}"; do
   echo "-- $c"
