@@ -29,7 +29,12 @@
 #                 takes the valid one and refuses fourteen others
 #   evals         the agent compiles; every task has a known category and
 #                 only known expectations; the gates and the price say where
-#                 they come from
+#                 they come from; the agent starts behind its gate, and
+#                 tests/e2e/run.sh asks from a pod made from its Job, from its
+#                 first instant, wherever the gate's API server half is on:
+#                 on kind, and on AWS, whose workflow turns it on and asks in
+#                 a step of its own, late (CHECKS=gate, started whole by
+#                 tests/static/gate-run.py on a made-up cluster; ADR 26)
 #   policies      the signature policy extracts image volumes and verifies
 #                 them, and the native policy holds them to the models path,
 #                 by digest; every licence of every model in the AI-BOM must
@@ -568,11 +573,46 @@ else:
     body = gate.group(2)
     if "mcp-server.mcp.svc.cluster.local" not in body or "KUBERNETES_SERVICE_HOST" not in body or "@GATE_API_SERVER@" not in body or "not opens(*api)" not in body or "exit(1)" not in body:
         bad.append("manifests/agents/evals.yaml: the gate does not wait for the MCP server and the API server's silence, or does not fail when the wall never takes hold")
+# Wherever the gate's API server half is on, a pod made from the agents' Job
+# is asked from its first instant, behind the gate and without it: on kind in
+# every e2e, and on AWS, whose workflow turns the half on for the evals, in a
+# step of its own, after the evals and the drills and before Vault's volume
+# goes (ADR 26, "On EKS"). There the pod without the gate is a control.
+e2e = open("tests/e2e/run.sh").read()
+if 'if [ "$CHECKS" = all ] || [ "$CHECKS" = gate ]; then\n  step "13. a pod asking from its first instant gets nothing but the MCP server"\n' not in e2e:
+    bad.append("tests/e2e/run.sh: step 13, a pod asking from its first instant, does not run on kind and, by itself, with CHECKS=gate (ADR 26)")
+if 'first="$(first_instant_pod e2e-first-instant gate)"' not in e2e or 'ungated="$(first_instant_pod e2e-nogate-instant nogate)"' not in e2e:
+    bad.append("tests/e2e/run.sh: step 13 does not judge the pod behind the gate and measure the same pod without it (ADR 26)")
+aws = open(".github/workflows/aws.yml").read()
+if not re.search(r'^env:\n(?:  .*\n)*?  GATE_API_SERVER: "on"\n', aws, re.M) or aws.count("GATE_API_SERVER") != 1:
+    bad.append(".github/workflows/aws.yml: the gate's API server half is not on for the whole AWS run, once, in the workflow's env (ADR 26)")
+up = aws.partition("\n  up:\n")[2].partition("\n  down:\n")[0]
+names = re.findall(r"(?m)^      - name: (.+)$", up)
+def body(name):
+    return up.partition("      - name: %s\n" % name)[2].partition("\n      - name:")[0] + "\n"
+def place(name):
+    return names.index(name) if name in names else -1
+asked = "The agent's gate, asked from a pod's first instant"
+if (names.count(asked) != 1 or "        if: env.AGENT == 'true'\n" not in body(asked) or "continue-on-error" in body(asked)
+        or "          CHECKS: gate\n" not in body(asked) or "        run: ./tests/e2e/run.sh\n" not in body(asked)
+        or "          E2E_RESULTS: ${{ runner.temp }}/e2e-results.json\n" not in body(asked) or "        timeout-minutes: 15\n" not in body(asked)):
+    bad.append(".github/workflows/aws.yml: no step of its own that asks step 13 alone (CHECKS=gate) on every run with the agent, its failure the run's own, its checks kept with the run's, under a limit of its own (ADR 26)")
+elif not (-1 < place("Run the agent through the evals") < place("Game day, parts of the boundary taken down while it serves") < place(asked) < place("Vault's volume, released before the mode is turned")):
+    bad.append(".github/workflows/aws.yml: the gate's check is not after the evals and the drills and before Vault's volume goes: early, a check that fails takes the evals with it, and after Vault the MCP server it waits for may be gone (ADR 26)")
+if "          CHECKS: inside\n" not in body("What is inside, and that nothing else runs"):
+    bad.append(".github/workflows/aws.yml: the step that asks what is inside does not run CHECKS=inside, which leaves step 13 to the gate's own step (ADR 26)")
 if not re.search(r'logs job/evals -c agent >"\$OUT/evals.jsonl"', open("scripts/evals.sh").read()):
     bad.append("scripts/evals.sh: the evals log is read without -c agent, so kubectl's 'Defaulted container' line lands in evals.jsonl, which is JSON lines (ADR 26)")
-print("\n".join(bad) or "%d tasks, every one well-formed; the gates and the price say where they come from; the agent starts behind its gate" % len(tasks))
+print("\n".join(bad) or "%d tasks, every one well-formed; the gates and the price say where they come from; the agent starts behind its gate, and a pod made from its Job is asked from its first instant on kind and on AWS" % len(tasks))
 sys.exit(1 if bad else 0)
 PY
+  # The cloud's way through step 13, CHECKS=gate, is taken nowhere but on a
+  # paid run: started here first, whole, on a cluster made up for it.
+  local out
+  if ! out="$(python3 tests/static/gate-run.py 2>&1)"; then
+    echo "tests/e2e/run.sh with CHECKS=gate, run whole: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; return 1
+  fi
+  echo "tests/e2e/run.sh with CHECKS=gate asks step 13 alone and runs to its end on a made-up cluster: it ends 0 with its checks added to the run's; a pod behind the gate that was answered, a pod without it that nobody answered, a pod that said nothing and no address to ask end 1 ($(grep -c '^PASS' <<<"$out") cases)"
 }
 
 check_policies() {
@@ -747,8 +787,8 @@ else:
         bad.append("strict measured when everything before it passed or the standard step alone failed, and its failure the run's own")
     if "        if: env.AGENT == 'true'\n" not in step(release) or "        run: ./scripts/vault.sh release\n" not in step(release):
         bad.append("Vault's volume released before the mode is turned, on every run that has a Vault")
-    if names[max(names.index(strict) - 3, 0):names.index(strict)] != ["The GPU node, taken away", release, standard]:
-        bad.append("Vault's release, standard and strict in a row after the GPU node's last apply, which would turn the mode back: the evals and the drills are over, and strict finds the canary standard made")
+    if names[max(names.index(strict) - 4, 0):names.index(strict)] != ["The GPU node, taken away", "The agent's gate, asked from a pod's first instant", release, standard]:
+        bad.append("the gate's check, Vault's release, standard and strict in a row after the GPU node's last apply, which would turn the mode back: the evals and the drills are over, the gate is asked while the MCP server it waits for still has its Vault, and strict finds the canary standard made")
     if names[names.index(strict) + 1:] != ["What the cluster looked like", "Keep the checks", "Keep the larger model's evals", "Vault's volume, released before the destroy"]:
         bad.append("nothing after strict that starts a pod: only the failure's dump, the uploads and Vault's release")
     if wf.count("network_policy_mode") != 1:
