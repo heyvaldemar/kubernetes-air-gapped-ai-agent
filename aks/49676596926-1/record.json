@@ -1,0 +1,53 @@
+{
+ "artifact": {
+  "created_at": "2026-12-16T00:40:44Z",
+  "expires_at": "2027-03-15T23:43:49Z",
+  "file": "e2e-results-aks.zip",
+  "id": 16948595253,
+  "name": "e2e-results-aks",
+  "sha256": "8d152f853cf735ebb08b475845832c6a074d5c2a2452c124c237417bdcf84df7",
+  "size_in_bytes": 14599
+ },
+ "cloud": "aks",
+ "jobs": [
+  {
+   "completed_at": "2026-12-16T00:40:50Z",
+   "conclusion": "success",
+   "name": "Apply, load, check",
+   "started_at": "2026-12-15T23:43:54Z"
+  },
+  {
+   "completed_at": "2026-12-15T23:43:50Z",
+   "conclusion": "skipped",
+   "name": "A branch gets no credential",
+   "started_at": "2026-12-15T23:43:50Z"
+  },
+  {
+   "completed_at": "2026-12-16T00:51:42Z",
+   "conclusion": "success",
+   "name": "Delete, look for residue, report the cost",
+   "started_at": "2026-12-16T00:40:53Z"
+  }
+ ],
+ "kept_by": ".github/workflows/cloud-results.yml",
+ "repository": "heyvaldemar/kubernetes-air-gapped-ai-agent",
+ "run": {
+  "conclusion": "success",
+  "created_at": "2026-12-15T23:43:49Z",
+  "event": "schedule",
+  "head_branch": "main",
+  "head_repository": "heyvaldemar/kubernetes-air-gapped-ai-agent",
+  "head_sha": "bd0b238daaae5728c9633221a4649bc089fdea9f",
+  "html_url": "https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/49676596926",
+  "id": 49676596926,
+  "name": "The boundary on AKS",
+  "path": ".github/workflows/aks.yml",
+  "repository": "heyvaldemar/kubernetes-air-gapped-ai-agent",
+  "run_attempt": 1,
+  "run_number": 30,
+  "run_started_at": "2026-12-15T23:43:49Z",
+  "status": "completed",
+  "updated_at": "2026-12-16T00:51:43Z"
+ },
+ "schema": 1
+}
