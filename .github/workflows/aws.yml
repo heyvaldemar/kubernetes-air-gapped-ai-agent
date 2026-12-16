@@ -108,8 +108,8 @@ env:
   # and not with the GPU, whose comparison is one CPU server's.
   WITH_HA: ${{ github.event_name == 'workflow_dispatch' && inputs.agent != 'false' && inputs.ha == 'true' && inputs.gpu != 'true' }}
   # The agent's gate waits for the API server's silence here, as on kind (ADR
-  # 26, "On EKS"): the evals Job starts behind both halves, and the e2e asks
-  # from a pod made from that Job, from its first instant (step 13).
+  # 26, "On EKS"): the evals Job starts behind both halves. A step of its own,
+  # below, asks from a pod made from that Job, from its first instant.
   GATE_API_SERVER: "on"
   # The model a release ships with, held to the same gates as in the kind e2e.
   MODEL: granite-4.0-1b
@@ -496,6 +496,22 @@ jobs:
         run: |
           terraform -chdir=aws apply -input=false -auto-approve -var-file="$PWD/run.tfvars.json" -var gpu=false
           echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+      # The agent's gate, checked (ADR 26, "On EKS"): step 13 of the e2e, by
+      # itself. A pod made from the agents' Job asks from its first instant,
+      # behind the gate, and the same pod without the gate is its control.
+      # Here, after the evals and the drills, and not before them: a check
+      # new to a cloud that fails early takes everything after it with it, as
+      # the first-instant step did in run 49629360411. The evals start behind
+      # the same gate, and fail within a minute if it never lets them through.
+      # Before Vault's volume goes, since the gate waits for the MCP server.
+      - name: The agent's gate, asked from a pod's first instant
+        if: env.AGENT == 'true'
+        timeout-minutes: 15
+        env:
+          E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
+          CHECKS: gate
+        run: ./tests/e2e/run.sh
 
       # The two steps below turn the network plugin's mode under every pod,
       # the volume driver's among them. Vault's volume goes first, while the

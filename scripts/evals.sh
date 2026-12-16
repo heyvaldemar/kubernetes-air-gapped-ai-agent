@@ -43,8 +43,8 @@ export ATTEMPTS
 
 # The gate's second half, that the API server stays silent, is checked by step
 # 13 of tests/e2e/run.sh: on kind, and on AWS, whose workflow sets
-# GATE_API_SERVER=on for this script and for that step alike (ADR 26, "On
-# EKS"). In a cloud account where no check shows the agents' pod refused the
+# GATE_API_SERVER=on for this script and asks that step by itself, late,
+# with CHECKS=gate (ADR 26, "On EKS"). In a cloud account where no check shows the agents' pod refused the
 # API server, GKE and AKS today, it is off unless GATE_API_SERVER says
 # otherwise.
 GATE_API_SERVER="${GATE_API_SERVER:-$([ -n "${INSIDE:-}" ] && echo off || echo on)}"
