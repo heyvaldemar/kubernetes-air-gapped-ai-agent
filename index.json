@@ -790,5 +790,16 @@
   "event": "schedule",
   "path": "aks/49676596926-1",
   "run": 49676596926
+ },
+ {
+  "artifact_sha256": "5494c0cac358419c4d7d21c89ca1837332f5596d3e3cb6eaef7a126f6194c1ed",
+  "attempt": 1,
+  "cloud": "aws",
+  "commit": "9c79736d3cef1f268d62195d5573598a06c97e9f",
+  "conclusion": "success",
+  "created_at": "2026-12-17T08:53:38Z",
+  "event": "schedule",
+  "path": "aws/50014648837-1",
+  "run": 50014648837
  }
 ]
