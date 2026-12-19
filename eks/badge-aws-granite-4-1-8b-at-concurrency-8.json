@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "label": "aws \u00b7 granite-4.1-8b at concurrency 8", "message": "425.8 calls a minute, p50 1.02 s, p95 2.1 s, $0.039 a thousand calls", "color": "blue"}
