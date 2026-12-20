@@ -34,7 +34,11 @@
 #                 first instant, wherever the gate's API server half is on:
 #                 on kind, and on AWS, whose workflow turns it on and asks in
 #                 a step of its own, late (CHECKS=gate, started whole by
-#                 tests/static/gate-run.py on a made-up cluster; ADR 26)
+#                 tests/static/gate-run.py on a made-up cluster; ADR 26).
+#                 That step may fail without stopping the measures after it,
+#                 and a verdict step then fails the run. scripts/evals.sh
+#                 names the gate when the agent never started
+#                 (tests/static/evals-gate.py, the script run whole)
 #   policies      the signature policy extracts image volumes and verifies
 #                 them, and the native policy holds them to the models path,
 #                 by digest; every licence of every model in the AI-BOM must
@@ -593,14 +597,22 @@ def body(name):
 def place(name):
     return names.index(name) if name in names else -1
 asked = "The agent's gate, asked from a pod's first instant"
-if (names.count(asked) != 1 or "        if: env.AGENT == 'true'\n" not in body(asked) or "continue-on-error" in body(asked)
+verdict = "The agent's gate, its check's verdict"
+if (names.count(asked) != 1 or "        if: env.AGENT == 'true'\n" not in body(asked)
+        or "        id: agent_gate\n" not in body(asked) or "        continue-on-error: true\n" not in body(asked)
         or "          CHECKS: gate\n" not in body(asked) or "        run: ./tests/e2e/run.sh\n" not in body(asked)
         or "          E2E_RESULTS: ${{ runner.temp }}/e2e-results.json\n" not in body(asked) or "        timeout-minutes: 15\n" not in body(asked)):
-    bad.append(".github/workflows/aws.yml: no step of its own that asks step 13 alone (CHECKS=gate) on every run with the agent, its failure the run's own, its checks kept with the run's, under a limit of its own (ADR 26)")
+    bad.append(".github/workflows/aws.yml: no step of its own that asks step 13 alone (CHECKS=gate) on every run with the agent, named so that its verdict can be given later, let fail without stopping the measures after it, its checks kept with the run's, under a limit of its own (ADR 26)")
+elif (names.count(verdict) != 1 or "        if: always() && steps.agent_gate.outcome == 'failure'\n" not in body(verdict)
+        or "          exit 1\n" not in body(verdict) or "continue-on-error" in body(verdict)
+        or not place("A pod's first instant, in strict mode") < place(verdict) < place("What the cluster looked like")):
+    bad.append(".github/workflows/aws.yml: a gate check that failed does not fail the run: no step after the two measures and before the failure's dump that ends 1 whenever the gate's step did not pass (ADR 26)")
 elif not (-1 < place("Run the agent through the evals") < place("Game day, parts of the boundary taken down while it serves") < place(asked) < place("Vault's volume, released before the mode is turned")):
     bad.append(".github/workflows/aws.yml: the gate's check is not after the evals and the drills and before Vault's volume goes: early, a check that fails takes the evals with it, and after Vault the MCP server it waits for may be gone (ADR 26)")
 if "          CHECKS: inside\n" not in body("What is inside, and that nothing else runs"):
     bad.append(".github/workflows/aws.yml: the step that asks what is inside does not run CHECKS=inside, which leaves step 13 to the gate's own step (ADR 26)")
+if "logs job/evals -c wait-for-the-wall" not in open("scripts/evals.sh").read():
+    bad.append("scripts/evals.sh: a run whose agent never started does not read what its gate said (logs of wait-for-the-wall), so it cannot name the cause (ADR 26)")
 if not re.search(r'logs job/evals -c agent >"\$OUT/evals.jsonl"', open("scripts/evals.sh").read()):
     bad.append("scripts/evals.sh: the evals log is read without -c agent, so kubectl's 'Defaulted container' line lands in evals.jsonl, which is JSON lines (ADR 26)")
 print("\n".join(bad) or "%d tasks, every one well-formed; the gates and the price say where they come from; the agent starts behind its gate, and a pod made from its Job is asked from its first instant on kind and on AWS" % len(tasks))
@@ -608,7 +620,13 @@ sys.exit(1 if bad else 0)
 PY
   # The cloud's way through step 13, CHECKS=gate, is taken nowhere but on a
   # paid run: started here first, whole, on a cluster made up for it.
-  local out
+  local out gate
+  # The way through scripts/evals.sh that only a failed run takes, the gate
+  # never letting the agent start: taken here first, on a made-up cluster.
+  if ! gate="$(python3 tests/static/evals-gate.py 2>&1)"; then
+    echo "scripts/evals.sh, run whole with a gate that never lets the agent start: $(grep '^FAIL' <<<"$gate" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$gate" || tail -n 2 <<<"$gate" | tr '\n' ' ')"; return 1
+  fi
+  echo "scripts/evals.sh names its gate, in the gate's own words, when the agent never started, and does not blame it otherwise ($(grep -c '^PASS' <<<"$gate") cases on a made-up cluster)"
   if ! out="$(python3 tests/static/gate-run.py 2>&1)"; then
     echo "tests/e2e/run.sh with CHECKS=gate, run whole: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; return 1
   fi
@@ -789,8 +807,8 @@ else:
         bad.append("Vault's volume released before the mode is turned, on every run that has a Vault")
     if names[max(names.index(strict) - 4, 0):names.index(strict)] != ["The GPU node, taken away", "The agent's gate, asked from a pod's first instant", release, standard]:
         bad.append("the gate's check, Vault's release, standard and strict in a row after the GPU node's last apply, which would turn the mode back: the evals and the drills are over, the gate is asked while the MCP server it waits for still has its Vault, and strict finds the canary standard made")
-    if names[names.index(strict) + 1:] != ["What the cluster looked like", "Keep the checks", "Keep the larger model's evals", "Vault's volume, released before the destroy"]:
-        bad.append("nothing after strict that starts a pod: only the failure's dump, the uploads and Vault's release")
+    if names[names.index(strict) + 1:] != ["The agent's gate, its check's verdict", "What the cluster looked like", "Keep the checks", "Keep the larger model's evals", "Vault's volume, released before the destroy"]:
+        bad.append("nothing after strict that starts a pod: only the verdict of the gate's check, the failure's dump, the uploads and Vault's release")
     if wf.count("network_policy_mode") != 1:
         bad.append("the mode turned in one place, and never by a dispatch")
 if "            ${{ runner.temp }}/first-instant\n" not in step("Keep the checks"):

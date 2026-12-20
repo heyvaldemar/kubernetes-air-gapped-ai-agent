@@ -502,11 +502,19 @@ jobs:
       # behind the gate, and the same pod without the gate is its control.
       # Here, after the evals and the drills, and not before them: a check
       # new to a cloud that fails early takes everything after it with it, as
-      # the first-instant step did in run 49629360411. The evals start behind
-      # the same gate, and fail within a minute if it never lets them through.
+      # the first-instant step did in run 49629360411. It is not what holds
+      # the agent back: the evals, long before this step, start behind the
+      # same gate with its API server half on, and scripts/evals.sh says how
+      # the gate ended, in the gate's own words when it never let the agent
+      # start.
       # Before Vault's volume goes, since the gate waits for the MCP server.
+      # A failure here does not stop the three steps under it, which would
+      # otherwise be skipped (continue-on-error): the run is red all the
+      # same, by the step that gives this one's verdict after them.
       - name: The agent's gate, asked from a pod's first instant
+        id: agent_gate
         if: env.AGENT == 'true'
+        continue-on-error: true
         timeout-minutes: 15
         env:
           E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
@@ -562,6 +570,14 @@ jobs:
           terraform -chdir=aws apply -input=false -auto-approve -var-file="$PWD/run.tfvars.json" -var network_policy_mode=strict
           kubectl -n kube-system rollout status daemonset/aws-node --timeout=300s
           REGISTRY="$(terraform -chdir=aws output -raw registry)" REGION="$AWS_REGION" ./tests/e2e/aws-first-instant.sh strict
+
+      - name: The agent's gate, its check's verdict
+        # The gate's check was let fail without stopping the measures above.
+        # Its failure is the run's own, and is given here, after them.
+        if: always() && steps.agent_gate.outcome == 'failure'
+        run: |
+          echo "::error::The agent's gate, asked from a pod's first instant, did not pass: its checks are in the log of the step of that name and in the run's results"
+          exit 1
 
       - name: What the cluster looked like
         if: failure()

@@ -94,6 +94,28 @@ done
 # JSON lines the parsers read.
 kubectl -n agents logs job/evals -c agent >"$OUT/evals.jsonl" 2>&1 || true
 
+# The gate, wait-for-the-wall (ADR 26): how it ended and what it said, read
+# from the Job's pod. When the network policy never takes hold it ends 1 after
+# 60 seconds, the agent never starts, and the agent's own log above holds
+# nothing: a failed run has to name that cause itself, in the gate's words.
+# When it ends 0, how long the agent waited behind it is a measure of the run.
+read -r gate_code gate_from gate_to <<<"$(kubectl -n agents get pods -l job-name=evals -o jsonpath='{.items[0].status.initContainerStatuses[0].state.terminated.exitCode} {.items[0].status.initContainerStatuses[0].state.terminated.startedAt} {.items[0].status.initContainerStatuses[0].state.terminated.finishedAt}' 2>/dev/null)"
+gate_said="$(kubectl -n agents logs job/evals -c wait-for-the-wall 2>&1 | tail -n 3 | tr '\n' ' ')"
+EVALS_GATE_LINE=""
+if [ "${gate_code:-}" = 0 ]; then
+  gate_seconds="$(python3 -c 'import datetime, sys
+f = "%Y-%m-%dT%H:%M:%SZ"
+print(int((datetime.datetime.strptime(sys.argv[2], f) - datetime.datetime.strptime(sys.argv[1], f)).total_seconds()))' "${gate_from:-}" "${gate_to:-}" 2>/dev/null)"
+  EVALS_GATE_LINE="the agent started behind its gate, the API server's half $GATE_API_SERVER: wait-for-the-wall ended 0 after ${gate_seconds:-an unread number of} s"
+elif [ -n "${gate_code:-}" ]; then
+  printf '  FAIL  the agent did not start: its gate, wait-for-the-wall, ended %s with the API server'"'"'s half %s, and said: %s\n' "$gate_code" "$GATE_API_SERVER" "${gate_said:-nothing}"
+  kubectl -n agents get pods -l job-name=evals -o wide 2>&1 | tail -n 2
+else
+  printf '  ..    how the gate, wait-for-the-wall, ended could not be read from the Job'"'"'s pod; it said: %s\n' "${gate_said:-nothing}"
+  kubectl -n agents get pods -l job-name=evals -o wide 2>&1 | tail -n 2
+fi
+export EVALS_GATE_LINE
+
 # What actually happened, from the services themselves. The records service
 # logs the records it started with, every request with its status, and every
 # email it queued (ADR 24): the checker reads its log and holds no credential.
@@ -396,6 +418,9 @@ measured = [
     "the agent's busiest minute: %d answers, %d tokens (its quota: %s requests and %s tokens a minute)"
     % ((busiest.get("requests", 0), busiest.get("tokens", 0)) + quota),
 ]
+# How the gate let the agent through (ADR 26), read above from the Job's pod.
+if os.environ.get("EVALS_GATE_LINE"):
+    measured.append(os.environ["EVALS_GATE_LINE"])
 for m in measured:
     print("  ..    " + m)
 cats = {}
