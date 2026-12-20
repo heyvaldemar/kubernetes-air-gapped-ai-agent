@@ -64,15 +64,26 @@ signed() {
 }
 
 # image <dir> <repo:tag>: build <dir> reproducibly, push it, print its digest
+#
+# Every step is held to its own end. This runs inside $( ), where a step that
+# fails does not stop the function by itself: a build that failed went on to
+# unpack nothing, read no digest, push nothing and print an empty one, and the
+# caller then said "built as ; ... The build is not reproducible, or the pin is
+# stale" of an image that was never built (e2e run 50583323455, a 502 from the
+# registry while BuildKit itself was pulled). What stopped is said here, once.
 image() {
   local dir="$1" ref="$2" layout digest
   layout="$STATE/$(basename "$dir").layout"
   SOURCE_DATE_EPOCH=0 docker buildx build --builder boundary --platform linux/amd64 \
     --provenance=false --sbom=false \
-    --output "type=oci,dest=$layout.tar,rewrite-timestamp=true,compression=uncompressed" "$dir" >&2
-  rm -rf "$layout" && mkdir -p "$layout" && tar -xf "$layout.tar" -C "$layout" && rm -f "$layout.tar"
-  digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifests"][0]["digest"])' "$layout/index.json")"
-  oras cp --from-oci-layout --to-ca-file "$CA" "$layout@$digest" "$REG/$ref" >/dev/null
+    --output "type=oci,dest=$layout.tar,rewrite-timestamp=true,compression=uncompressed" "$dir" >&2 \
+    || { echo "$ref: the image was not built: docker buildx build ended $?, and its own words are above. Nothing was compared with a pin." >&2; return 1; }
+  { rm -rf "$layout" && mkdir -p "$layout" && tar -xf "$layout.tar" -C "$layout" && rm -f "$layout.tar"; } \
+    || { echo "$ref: the image was built and its layout could not be unpacked from $layout.tar" >&2; return 1; }
+  digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifests"][0]["digest"])' "$layout/index.json")" \
+    || { echo "$ref: the image was built and its digest could not be read from its layout" >&2; return 1; }
+  oras cp --from-oci-layout --to-ca-file "$CA" "$layout@$digest" "$REG/$ref" >/dev/null \
+    || { echo "$ref: the image was built as $digest and not pushed to $REG: oras cp ended $?, and its own words are above" >&2; return 1; }
   printf '%s\n' "$digest"
 }
 

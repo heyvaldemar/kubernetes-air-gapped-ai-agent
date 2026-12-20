@@ -137,6 +137,8 @@
 "manifests/vault/vault.yaml"	"command: [vault, server, -config=/vault/config/vault.hcl]"	"command: [vault, server, -dev]"	"vault"	"Vault in dev mode"
 "airgap/images.txt"	"docker.io/hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6\n"	""	"boundary"	"the Vault image left out of the boundary"
 "manifests/vault/vault.yaml"	"image: docker.io/hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6"	"image: docker.io/hashicorp/vault:2.2.2"	"images"	"the Vault image by tag only"
+"scripts/model.sh"	"\"$dir\" >&2 \\\n    || { echo \"$ref: the image was not built: docker buildx build ended $?, and its own words are above. Nothing was compared with a pin.\" >&2; return 1; }\n"	"\"$dir\" >&2 || true\n"	"images"	"a model build that failed and is still given a verdict on reproducibility"
+"scripts/model.sh"	"\"$REG/$ref\" >/dev/null \\\n    || { echo \"$ref: the image was built as $digest and not pushed to $REG: oras cp ended $?, and its own words are above\" >&2; return 1; }\n"	"\"$REG/$ref\" >/dev/null || true\n"	"images"	"a model image that was never pushed and passes as built"
 "aws/storage-class.yaml"	"  encrypted: \"true\"\n"	"  encrypted: \"false\"\n"	"aws"	"Vault's volume on AWS unencrypted"
 "aws/storage-class.yaml"	"reclaimPolicy: Delete\n"	"reclaimPolicy: Retain\n"	"aws"	"Vault's volume on AWS kept when its claim goes"
 "aws/storage-class.yaml"	"    storageclass.kubernetes.io/is-default-class: \"true\"\n"	"    storageclass.kubernetes.io/is-default-class: \"false\"\n"	"aws"	"a gp3 class that is not the default, so Vault's claim waits"
