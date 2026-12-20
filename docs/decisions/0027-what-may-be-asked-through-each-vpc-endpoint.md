@@ -1,6 +1,6 @@
 # 27. What may be asked through each VPC endpoint: this account's identities, and what the cluster needs
 
-- Status: built and held by static checks, 2026-12-15; shown on AWS the same day, with the policies and with AWS's default (below); the first scheduled run waits
+- Status: built and held by static checks, 2026-12-15; shown on AWS the same day, with the policies and with AWS's default (below); on the weekly schedule since 2026-12-17
 - Date: 2026-12-15
 
 ## Context
@@ -68,7 +68,7 @@ The workflow runs on main only (ADR 18), so the runs followed the merge. Both we
 - **STS:** HTTP 400, as with the policy.
 - **Cost:** 0.35 h, about $0.11 by the same prices. Nothing was left after the destroy.
 
-**Still to come:** the first scheduled run with the policies. Its id is written here when it has run.
+**On the weekly schedule since 2026-12-17.** The first scheduled run with the policies, [run 50014648837](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/50014648837), from main at 9c79736: 138 of 138 checks. S3 answered a pod and the node with 403 for the object that the runner outside the VPC read with 200, and the node's pull from the repository outside the run's path was refused with 403. STS answered the call with no identity with HTTP 400, as in both runs by hand.
 
 ## What this does not claim
 
