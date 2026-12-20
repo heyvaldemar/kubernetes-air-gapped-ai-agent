@@ -812,5 +812,16 @@
   "event": "schedule",
   "path": "gke/50269248231-1",
   "run": 50269248231
+ },
+ {
+  "artifact_sha256": null,
+  "attempt": 1,
+  "cloud": "aws",
+  "commit": "c8d44a79a2b77fc4aca041f0b82ec0d12655190a",
+  "conclusion": "failure",
+  "created_at": "2026-12-20T05:05:42Z",
+  "event": "workflow_dispatch",
+  "path": "aws/50584101329-1",
+  "run": 50584101329
  }
 ]
