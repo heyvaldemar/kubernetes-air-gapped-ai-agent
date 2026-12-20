@@ -2,7 +2,7 @@
 # by tag and digest. scripts/airgap.sh seed copies each, with whatever
 # signatures and attestations refer to it, into the registry inside the
 # boundary, under its original host and path, before the boundary closes.
-docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+docker.io/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
 # llama.cpp's server, CPU build b11429 (v0.6.0)
 ghcr.io/ggml-org/llama.cpp:server-b11429@sha256:2f8ebc2dde83c4bd7e5c6d61efa57965e0d5a79d29802c246c4593740d9c04c1
 # Kyverno 1.20.0, as admission/kyverno-images.yaml pins it
