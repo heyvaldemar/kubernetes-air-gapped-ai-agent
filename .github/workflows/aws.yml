@@ -508,18 +508,23 @@ jobs:
       # the gate ended, in the gate's own words when it never let the agent
       # start.
       # Before Vault's volume goes, since the gate waits for the MCP server.
-      # A failure here does not stop the three steps under it, which would
-      # otherwise be skipped (continue-on-error): the run is red all the
-      # same, by the step that gives this one's verdict after them.
+      # A check that does not pass here does not stop the three steps under
+      # it, which would otherwise be skipped: the step writes down whether it
+      # passed, and the run is red all the same, by the step that gives this
+      # one's verdict after them.
       - name: The agent's gate, asked from a pod's first instant
         id: agent_gate
         if: env.AGENT == 'true'
-        continue-on-error: true
         timeout-minutes: 15
         env:
           E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
           CHECKS: gate
-        run: ./tests/e2e/run.sh
+        run: |
+          if ./tests/e2e/run.sh; then
+            echo "passed=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "passed=no" >> "$GITHUB_OUTPUT"
+          fi
 
       # The two steps below turn the network plugin's mode under every pod,
       # the volume driver's among them. Vault's volume goes first, while the
@@ -572,9 +577,9 @@ jobs:
           REGISTRY="$(terraform -chdir=aws output -raw registry)" REGION="$AWS_REGION" ./tests/e2e/aws-first-instant.sh strict
 
       - name: The agent's gate, its check's verdict
-        # The gate's check was let fail without stopping the measures above.
-        # Its failure is the run's own, and is given here, after them.
-        if: always() && steps.agent_gate.outcome == 'failure'
+        # The gate's check did not stop the measures above when it did not
+        # pass. Its failure is the run's own, and is given here, after them.
+        if: always() && steps.agent_gate.outputs.passed == 'no'
         run: |
           echo "::error::The agent's gate, asked from a pod's first instant, did not pass: its checks are in the log of the step of that name and in the run's results"
           exit 1
