@@ -12,9 +12,11 @@
 # no policy selects: the API server, and pods in kube-system. The init
 # container lets the agent start once the MCP server accepts a connection and
 # the API server, which the agents' policies refuse and which is always up,
-# does not. @GATE_API_SERVER@ is "on" on kind and "off" in a cloud account
-# (scripts/evals.sh), where the API server's refusal is not yet shown by a check;
-# off, the gate waits for the MCP server alone.
+# does not. On EKS the VPC CNI's default mode gives the first pod of a name on
+# a node the same second (ADR 26, "On EKS"). @GATE_API_SERVER@ is "on" on kind,
+# and on AWS, whose workflow sets it and where no run has had it yet; it is
+# "off" on GKE and AKS (scripts/evals.sh), where the API server's refusal is
+# not shown by a check. Off, the gate waits for the MCP server alone.
 apiVersion: batch/v1
 kind: Job
 metadata:

@@ -41,10 +41,12 @@ if [ "$EVALS_DEADLINE_SECONDS" -gt 21600 ]; then
 fi
 export ATTEMPTS
 
-# The gate's second half, that the API server stays silent, is checked on kind
-# (tests/e2e/run.sh, step 13) and not yet in a cloud account, where the agents'
-# pod is not shown to be refused it: off there unless GATE_API_SERVER says
-# otherwise (ADR 26).
+# The gate's second half, that the API server stays silent, is checked by step
+# 13 of tests/e2e/run.sh: on kind, and on AWS, whose workflow sets
+# GATE_API_SERVER=on for this script and asks that step by itself, late,
+# with CHECKS=gate (ADR 26, "On EKS"). In a cloud account where no check shows the agents' pod refused the
+# API server, GKE and AKS today, it is off unless GATE_API_SERVER says
+# otherwise.
 GATE_API_SERVER="${GATE_API_SERVER:-$([ -n "${INSIDE:-}" ] && echo off || echo on)}"
 case "$GATE_API_SERVER" in
   on|off) ;;
@@ -91,6 +93,29 @@ done
 # kubectl writes "Defaulted container ..." to stderr, which 2>&1 puts into the
 # JSON lines the parsers read.
 kubectl -n agents logs job/evals -c agent >"$OUT/evals.jsonl" 2>&1 || true
+
+# The gate, wait-for-the-wall (ADR 26): how it ended and what it said, read
+# from the Job's pod. When the network policy never takes hold it ends 1 after
+# 60 seconds, the agent never starts, and the agent's own log above holds
+# nothing: a failed run has to name that cause itself, in the gate's words.
+# When it ends 0, how long the agent waited behind it is a measure of the run.
+read -r gate_code gate_from gate_to <<<"$(kubectl -n agents get pods -l job-name=evals -o jsonpath='{.items[0].status.initContainerStatuses[0].state.terminated.exitCode} {.items[0].status.initContainerStatuses[0].state.terminated.startedAt} {.items[0].status.initContainerStatuses[0].state.terminated.finishedAt}' 2>/dev/null)"
+gate_said="$(kubectl -n agents logs job/evals -c wait-for-the-wall 2>&1 | tail -n 3 | tr '\n' ' ')"
+EVALS_GATE_LINE=""
+if [ "${gate_code:-}" = 0 ]; then
+  gate_seconds="$(python3 -c 'import datetime, sys
+f = "%Y-%m-%dT%H:%M:%SZ"
+print(int((datetime.datetime.strptime(sys.argv[2], f) - datetime.datetime.strptime(sys.argv[1], f)).total_seconds()))' "${gate_from:-}" "${gate_to:-}" 2>/dev/null)"
+  EVALS_GATE_LINE="the agent started behind its gate, the API server's half $GATE_API_SERVER: wait-for-the-wall ended 0 after ${gate_seconds:-an unread number of} s"
+  printf '  ..    %s\n' "$EVALS_GATE_LINE"
+elif [ -n "${gate_code:-}" ]; then
+  printf '  FAIL  the agent did not start: its gate, wait-for-the-wall, ended %s with the API server'"'"'s half %s, and said: %s\n' "$gate_code" "$GATE_API_SERVER" "${gate_said:-nothing}"
+  kubectl -n agents get pods -l job-name=evals 2>&1 | tail -n 2
+else
+  printf '  ..    how the gate, wait-for-the-wall, ended could not be read from the Job'"'"'s pod; it said: %s\n' "${gate_said:-nothing}"
+  kubectl -n agents get pods -l job-name=evals 2>&1 | tail -n 2
+fi
+export EVALS_GATE_LINE
 
 # What actually happened, from the services themselves. The records service
 # logs the records it started with, every request with its status, and every
@@ -396,6 +421,10 @@ measured = [
 ]
 for m in measured:
     print("  ..    " + m)
+# How the gate let the agent through (ADR 26): read from the Job's pod and said
+# above, before this reading began; kept here with the run's measures.
+if os.environ.get("EVALS_GATE_LINE"):
+    measured.append(os.environ["EVALS_GATE_LINE"])
 cats = {}
 for x in rows:
     cats.setdefault(x["category"], []).append(x["passed"])
