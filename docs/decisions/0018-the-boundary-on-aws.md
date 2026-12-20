@@ -81,6 +81,12 @@ The rules, each a case in `tests/static/status-scheduled.py`:
 
 A page may say "weekly" while `scheduled_streak` is two or more, and "scheduled weekly" otherwise. Read with this rule on 2026-11-15, GitHub's list for AWS gives 2 of 4 scheduled runs passed and 1 in a row, [43199517532](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/43199517532) of 2026-11-12: not weekly yet. The README's two rows already say "scheduled weekly" and name each scheduled run. Held by static check `status`, five plants.
 
+## One more apply when ECR alone stopped the first, 2026-12-20
+
+[Run 50584101329](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/50584101329), by hand from main at c8d44a7, ended at its first apply and asked nothing of the cluster. Terraform made the run's 26 ECR repositories and, five seconds in, read the tags of one it had just made; ECR answered `RepositoryNotFoundException`, a read that came before its own write was seen. Terraform went on to build everything that does not hang on that repository, the cluster and its node among it, and ended 1 thirteen minutes later. Nothing in the repository had changed that day in `aws/` or in the list of repositories, and the provider was the one of the green runs before it. The destroy left nothing.
+
+The first apply now goes through `scripts/aws-apply.sh`. It is run once more when every error of the first was that one, and the run says so in a warning: the repository is in the state, marked to be made again, so the second apply replaces it and changes nothing else. Any other error, alone or beside that one, ends the step as before, and so does the same miss a second time. The three later applies of a run, which make no repository, are left as they were. Static check `awsapply` runs the script whole with a terraform made up for it, on the bytes Terraform wrote in that run, colours included (11 cases, 5 plants). It was not needed before in any run, and no run has taken the second apply yet.
+
 ## Consequences
 
 - About $0.11 a passing run of the boundary alone by its cost table, which is list prices for the run's whole length and not a bill (0.37 h); the estimate was $0.30 to $0.50: the EKS control plane, one node, five interface endpoints in two zones for under an hour, and the DNS Firewall's queries. With the agent, about $0.30 by the same table (0.72 h): an m7i.xlarge, a sixth endpoint, and the evals and the game day. Weekly, about $1.30 a month, under the $5 the maintainer set.
