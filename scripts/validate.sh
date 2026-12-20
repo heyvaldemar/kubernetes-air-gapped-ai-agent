@@ -5,7 +5,10 @@
 #                 admission policies and every plant are valid Kubernetes
 #                 1.37 objects
 #   images        every image a manifest, a pin file or a script names is
-#                 referenced by digest
+#                 referenced by digest; and scripts/model.sh build, run
+#                 whole on a docker made up for it, holds the model's
+#                 image to its pinned digest only once it is built and
+#                 pushed (tests/static/model-build.py)
 #   boundary      every image the cluster runs is in airgap/images.txt: one
 #                 that is not would fail to pull once the boundary closes; the
 #                 registry inside lets anyone read and one account write, its
@@ -245,7 +248,15 @@ check_images() {
   # does not do); its pin is the one thing that says which node it was.
   bad+="$(grep -nE '^\s*image:' kind/*.yaml | grep -v '@sha256:' || true)"
   if [ -n "$bad" ]; then echo "images without a digest:"; echo "$bad"; return 1; fi
-  echo "every image is referenced by digest"
+  # The model's image is held to the digest models.lock pins once it is built
+  # and pushed, and not before: a build or a push that failed says so and is
+  # given no verdict on reproducibility. scripts/model.sh build, run whole in
+  # a tree made up for it, with a docker and an oras that end as each case says.
+  local built
+  if ! built="$(python3 tests/static/model-build.py 2>&1)"; then
+    echo "scripts/model.sh build, run whole: $(grep '^FAIL' <<<"$built" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$built" || tail -n 2 <<<"$built" | tr '\n' ' ')"; return 1
+  fi
+  echo "every image is referenced by digest, and a model build or push that failed says so and is given no verdict on reproducibility"
 }
 
 check_boundary() {
