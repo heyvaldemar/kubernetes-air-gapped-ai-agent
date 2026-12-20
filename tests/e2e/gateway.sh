@@ -90,7 +90,12 @@ try:
 except urllib.error.HTTPError as e:
     print(e.code, "-")
 except Exception as e:
-    print(0, type(e).__name__)
+    # No HTTP answer at all. The kind of error alone does not say why (run
+    # 50278706300 said URLError and no more): a URLError carries its cause in
+    # reason, and the errno tells a refused connection from a name that did
+    # not resolve. Said here, and asked again nowhere: one request, one answer.
+    why = getattr(e, "reason", e)
+    print(0, "%s (%s, errno %s: %s)" % (type(e).__name__, type(why).__name__, getattr(why, "errno", None), " ".join(str(why).split())))
 ' "$GW" "$1" "${3:-}" "${4:-0}" 2>/dev/null || echo "0 exec-failed"
 }
 

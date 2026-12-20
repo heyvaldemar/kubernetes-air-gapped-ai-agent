@@ -1038,7 +1038,15 @@ check_gateway() {
      || ! grep -qE '^ +attempts: [1-9]$' manifests/gateway/route.yaml || ! grep -qE '^ +codes: \[[^]]*503' manifests/gateway/route.yaml; then
     echo "route.yaml lets a request wait on a model server that is gone: a connect timeout of seconds (${ct:-none}), an eviction and a retry on 503 are what stop it (ADR 20)"; ok=1
   fi
-  [ "$ok" = 0 ] && echo "every caller of the gateway needs a token for $aud, the agent holds one, every quota is keyed on its subject, every caller has a token budget, every route goes to a model backend, and a model server that is gone is given up on in ${ms} ms and its requests sent to another"
+  # What the gateway's check says when a request gets no HTTP answer at all:
+  # the cause and its errno, and the request made once, with no wait before
+  # it. The client's own code out of tests/e2e/gateway.sh, run where nothing
+  # listens.
+  local asked
+  if ! asked="$(python3 tests/static/gateway-ask.py 2>&1)"; then
+    echo "tests/e2e/gateway.sh, a request with no HTTP answer: $(grep '^FAIL' <<<"$asked" | head -2 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$asked" || tail -n 2 <<<"$asked" | tr '\n' ' ')"; ok=1
+  fi
+  [ "$ok" = 0 ] && echo "every caller of the gateway needs a token for $aud, the agent holds one, every quota is keyed on its subject, every caller has a token budget, every route goes to a model backend, and a model server that is gone is given up on in ${ms} ms and its requests sent to another; and a request with no HTTP answer says its cause"
   return "$ok"
 }
 

@@ -313,3 +313,5 @@
 "scripts/evals.sh"	"elif [ -n \"${gate_code:-}\" ]; then\n"	"elif false; then\n"	"evals"	"an evals run that does not name its gate when the gate ended 1"
 ".github/workflows/aws.yml"	"            echo \"passed=no\" >> \"$GITHUB_OUTPUT\"\n"	"            echo \"passed=yes\" >> \"$GITHUB_OUTPUT\"\n"	"evals"	"a gate check that did not pass and is written down as passed"
 "scripts/evals.sh"	"f = \"%Y-%m-%dT%H:%M:%SZ\"\n"	"f = \"%Y-%m-%d %H:%M:%S\"\n"	"evals"	"an evals run that cannot read how long the agent waited behind its gate"
+"tests/e2e/gateway.sh"	"    print(0, \"%s (%s, errno %s: %s)\" % (type(e).__name__, type(why).__name__, getattr(why, \"errno\", None), \" \".join(str(why).split())))\n"	"    print(0, type(e).__name__)\n"	"gateway"	"a gateway check that says a request failed and not why"
+"tests/e2e/gateway.sh"	"try:\n    with urllib.request.urlopen(req, timeout=180) as r:\n"	"try:\n    __import__(\"time\").sleep(2)\n    with urllib.request.urlopen(req, timeout=180) as r:\n"	"gateway"	"a gateway check that waits before it asks, and so never sees a first request refused"
