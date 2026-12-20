@@ -13,7 +13,8 @@ ended.
 
 It shows what a failed run prints: the gate named as the cause, in the gate's
 own words, when the gate ended 1; and no blame on the gate when it ended 0 or
-its end could not be read. It shows nothing about a cluster.
+its end could not be read; and, when it ended 0, the seconds the agent waited
+behind it, which every run says and keeps. It shows nothing about a cluster.
 """
 import os
 import subprocess
@@ -32,7 +33,7 @@ case " $* " in
   *" logs job/evals -c agent "*) cat "$KUBE_FAKE/agent.log" ;;
   *" logs job/evals -c wait-for-the-wall "*) cat "$KUBE_FAKE/gate.log" ;;
   *" get pods -l job-name=evals -o jsonpath="*) cat "$KUBE_FAKE/gate.state" ;;
-  *" get pods -l job-name=evals -o wide "*) printf 'NAME READY STATUS\nevals-abcde 0/1 %s\n' "$(cat "$KUBE_FAKE/phase")" ;;
+  *" get pods -l job-name=evals "*) printf 'NAME READY STATUS\nevals-abcde 0/1 %s\n' "$(cat "$KUBE_FAKE/phase")" ;;
   *" -n corp get pod "*) printf 'pod/records-api\n' ;;
   *) : ;;
 esac
@@ -91,8 +92,9 @@ if "evals-abcde" not in out or "Init:Error" not in out:
     problems.append("the Job's pod and its state are not shown")
 case("A. the gate ended 1: the run says the agent did not start and why, in the gate's words, and ends 1", problems)
 
-# B. The gate let the agent through and the agent said nothing: not the gate's doing.
-code, out = run("0 2026-12-20T03:00:00Z 2026-12-20T03:00:03Z", "", "", "Error")
+# B. The gate let the agent through, 63 seconds across a minute's end, and the
+# agent said nothing: not the gate's doing, and the wait is said in seconds.
+code, out = run("0 2026-12-20T02:59:58Z 2026-12-20T03:01:01Z", "", "", "Error")
 problems = []
 if code != 1:
     problems.append("it ended %d" % code)
@@ -100,7 +102,10 @@ if BLAME in out or "could not be read" in out:
     problems.append("the gate is blamed, or called unread, though it ended 0")
 if NOTHING not in out:
     problems.append("the agent's empty log is not what the run names")
-case("B. the gate ended 0 and the agent produced nothing: the gate is not blamed, and the run ends 1", problems)
+want = "  ..    the agent started behind its gate, the API server's half on: wait-for-the-wall ended 0 after 63 s\n"
+if want not in out:
+    problems.append("the seconds the agent waited behind its gate are not said: %s" % [l for l in out.splitlines() if "gate" in l])
+case("B. the gate ended 0 after 63 s and the agent produced nothing: the wait is said, the gate not blamed, the run ends 1", problems)
 
 # C. The Job's pod is gone, or its gate has not ended: said, and not called a failure of the gate.
 code, out = run("", "", WAITING, "Init:0/1")

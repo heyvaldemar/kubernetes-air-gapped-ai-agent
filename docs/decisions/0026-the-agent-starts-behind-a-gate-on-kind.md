@@ -28,7 +28,7 @@ What is exposed here is narrower than in those repositories. The internet is beh
 
 ## The clouds, and what is next
 
-The gate's API server half is off on GKE and AKS, and was off on AWS in every run up to and with the scheduled one of 2026-12-17 (50014648837), for one reason: no check showed that the agents' pod is refused the API server there. `tests/e2e/aws.sh`, `gke.sh` and `aks.sh` probe from a namespace with no policy, except AKS's metadata probe from the agents' namespace, which asks the metadata service and not the API server. The evals' own log shows what the agent reaches, not what it is refused. A gate that waited for a silence the policy does not give would fail every cloud run after 60 seconds, so it waits for the MCP server alone there until a check shows the refusal.
+The gate's API server half is off on GKE and AKS, and has been off in every AWS run so far, the last of them the scheduled one of 2026-12-17 (50014648837), for one reason: no check showed that the agents' pod is refused the API server there. `tests/e2e/aws.sh`, `gke.sh` and `aks.sh` probe from a namespace with no policy, except AKS's metadata probe from the agents' namespace, which asks the metadata service and not the API server. The evals' own log shows what the agent reaches, not what it is refused. A gate that waited for a silence the policy does not give would fail every cloud run after 60 seconds, so it waits for the MCP server alone there until a check shows the refusal.
 
 Next, each its own change, none done here:
 
