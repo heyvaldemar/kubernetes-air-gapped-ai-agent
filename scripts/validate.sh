@@ -74,6 +74,12 @@
 #                 and none planned for a service that takes no policy,
 #                 ADR 27); and the workflow runs on main only and reads no
 #                 stored secret
+#   awsapply      the AWS run's first apply (ADR 18): scripts/aws-apply.sh runs
+#                 it once more when ECR alone stopped it, a repository just
+#                 made and not found when its tags were read, and for no
+#                 other error; the script run whole with a terraform made
+#                 up for it (tests/static/aws-apply.py), and the workflow's
+#                 three later applies left as Terraform's own
 #   endpoints     the endpoints' policies on a run (ADR 27): on for the
 #                 schedule and for every dispatch that does not say false;
 #                 the plant copied outside the run's path before the node
@@ -737,6 +743,30 @@ CARDS
   return "$ok"
 }
 
+check_awsapply() {
+  local ok=0 out
+  # The AWS run's first apply is run once more when ECR alone stopped it
+  # (ADR 18, run 50584101329), and for nothing else. Only a run that has
+  # just failed on a billed account takes that way through the script, so it
+  # is taken here first, with a terraform made up for it.
+  if ! out="$(python3 tests/static/aws-apply.py 2>&1)"; then
+    echo "scripts/aws-apply.sh, run whole: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
+  fi
+  python3 - <<'PY' || ok=1
+import sys
+wf = open(".github/workflows/aws.yml").read()
+bad = []
+if '      - name: Apply\n        run: ./scripts/aws-apply.sh -input=false -auto-approve -var-file="$PWD/run.tfvars.json"\n' not in wf:
+    bad.append("the run's first apply through scripts/aws-apply.sh")
+if wf.count("run: ./scripts/aws-apply.sh ") != 1 or wf.count("terraform -chdir=aws apply ") != 3:
+    bad.append("the three later applies, which make no repository, Terraform's own and run once")
+if bad:
+    print("the AWS run's applies: not " + "; not ".join(bad)); sys.exit(1)
+PY
+  [ "$ok" = 0 ] && echo "the AWS run's first apply is run once more when ECR alone stopped it, and for no other error: $(grep -c '^PASS' <<<"$out") cases with a made-up terraform"
+  return "$ok"
+}
+
 check_endpoints() {
   local ok=0 out
   # The endpoints' policies on a run (ADR 27): on for every run but the one
@@ -1280,7 +1310,7 @@ check_nodeloss() {
 }
 
 checks=("$@")
-[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws endpoints firstinstant firstinstantrun runnable gpu gke aks mlbom results status params nodeloss)
+[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws awsapply endpoints firstinstant firstinstantrun runnable gpu gke aks mlbom results status params nodeloss)
 failed=()
 for c in "${checks[@]}"; do
   echo "-- $c"

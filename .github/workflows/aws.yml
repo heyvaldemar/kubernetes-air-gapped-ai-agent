@@ -262,8 +262,12 @@ jobs:
         id: start
         run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
 
+      # The apply that makes everything, the run's ECR repositories among it.
+      # ECR now and then says that a repository it has just made is not there
+      # (run 50584101329): when that alone stopped the apply, it is run once
+      # more, and the run says so in a warning. Any other error ends the step.
       - name: Apply
-        run: terraform -chdir=aws apply -input=false -auto-approve -var-file="$PWD/run.tfvars.json"
+        run: ./scripts/aws-apply.sh -input=false -auto-approve -var-file="$PWD/run.tfvars.json"
 
       # With the agent, the file that crossed is checked and loaded into the
       # run's repositories, which hold nothing until then; without it, busybox
