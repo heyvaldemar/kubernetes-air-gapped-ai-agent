@@ -25,7 +25,7 @@ gh workflow run e2e.yml --ref <branch>
 
 The status page reads main only, so branch runs never touch the published numbers. GitHub serves a job's log only once the whole run has finished: to read one finished job early, cancel the rest.
 
-The frontier job (`.github/workflows/frontier.yml`, ADR 14) cannot run on a branch: the federation rule that mints its token names main alone. A change to it is held by static check `frontier` and its plants before main, and proven by `gh workflow run frontier.yml` on main after; each run spends cents from a workspace capped at $10 a month.
+The frontier job (`.github/workflows/frontier.yml`, ADR 14) cannot run on a branch: the federation rule that mints its token names main alone. A change to it is held by static check `frontier` and its plants before main, and proven by `gh workflow run frontier.yml` on main after; each run spends about a dollar from a workspace capped at $10 a month.
 
 ## Pins
 
