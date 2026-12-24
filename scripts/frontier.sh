@@ -43,6 +43,19 @@ node_ip() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}
 bridge() { echo "br-$(docker network inspect kind -f '{{.Id}}' | cut -c1-12)"; }
 rule() { echo "-i $(bridge) ! -o $(bridge) -s $(node_ip "$(egress_node)") -d $RANGE -p tcp --dport 443 -j ACCEPT"; }
 
+early() { python3 -c '
+import json, sys
+node, out = sys.argv[1], []
+for p in json.load(sys.stdin)["items"]:
+    if p["metadata"]["namespace"] in ("gateway", "kube-system"):
+        continue
+    tolerates = any(t.get("key", "") == "boundary.heyvaldemar.com/egress"
+                    or (not t.get("key") and t.get("operator") == "Exists") for t in p["spec"].get("tolerations") or [])
+    on = p["spec"].get("nodeName")
+    if on == node or (not on and tolerates):
+        out.append("%s/%s" % (p["metadata"]["namespace"], p["metadata"]["name"]))
+print(" ".join(out))' "$1"; }
+
 case "${1:-}" in
   open)
     [ "$(uname -s)" = Linux ] || { echo "open needs the host's iptables: Linux only" >&2; exit 1; }
@@ -69,9 +82,11 @@ case "${1:-}" in
       [ "$n" -lt 60 ] || { echo "admission/egress-node.yaml does not refuse both after a minute, so no way out is opened: $(head -c 300 <<<"$pod") | $(head -c 300 <<<"$hand")" >&2; exit 1; }
       sleep 1
     done
-    # And whoever came before the policies has not stayed.
-    others="$(kubectl get pods -A --field-selector "spec.nodeName=$node" --no-headers | awk '$1 != "gateway" && $1 != "kube-system" {print $1 "/" $2}')"
-    [ -z "$others" ] || { echo "on the egress node already, so no way out is opened: $others" >&2; exit 1; }
+    # And whoever came before the policies has no place there: no pod on the
+    # node, and none still waiting for one that the scheduler could yet put
+    # there, since it tolerates the node's taint.
+    others="$(kubectl get pods -A -o json | early "$node")"
+    [ -z "$others" ] || { echo "there before the policies, so no way out is opened: $others" >&2; exit 1; }
     # A Secret left by an earlier run holds an expired token, and one written
     # by a client-side apply keeps its copy in an annotation, which kubectl
     # goes on updating.
