@@ -54,17 +54,28 @@ case "${1:-}" in
     ip="$(getent ahostsv4 api.anthropic.com | awk 'NR == 1 {print $1}')"
     python3 -c 'import ipaddress, sys; sys.exit(ipaddress.ip_address(sys.argv[1]) not in ipaddress.ip_network(sys.argv[2]))' "$ip" "$RANGE" \
       || { echo "api.anthropic.com resolved to ${ip:-nothing}, outside $RANGE" >&2; exit 1; }
-    # Who may run on the node is settled before the node has a way out. The
-    # policy is enforced once the API server has read it, so a pod that
-    # tolerates the node's taint is offered, as a dry run, until it is refused.
+    # Who may run on the node is settled before the node has a way out. Each
+    # of the two policies is enforced once the API server has read it, so both
+    # are asked, as dry runs, until both refuse: a pod that tolerates the
+    # node's taint, and a binding to the node by hand (of a pod that does not
+    # exist: admission answers before anyone looks for it).
     kubectl apply -f "$ROOT/admission/egress-node.yaml" >/dev/null
     busybox="$(grep -E '^docker.io/library/busybox:' "$ROOT/airgap/images.txt")"
     for n in $(seq 1 60); do
-      answer="$(sed "s#@BUSYBOX@#$busybox#g" "$ROOT/tests/e2e/plants-frontier/egress-toleration.yaml" | kubectl apply --dry-run=server -f - 2>&1 || true)"
-      grep -qF 'may not tolerate its taint' <<<"$answer" && break
-      [ "$n" -lt 60 ] || { echo "admission/egress-node.yaml refuses nothing after a minute, so no way out is opened: $(head -c 300 <<<"$answer")" >&2; exit 1; }
+      pod="$(sed "s#@BUSYBOX@#$busybox#g" "$ROOT/tests/e2e/plants-frontier/egress-toleration.yaml" | kubectl apply --dry-run=server -f - 2>&1 || true)"
+      hand="$(printf '{"apiVersion":"v1","kind":"Binding","metadata":{"name":"nobody"},"target":{"apiVersion":"v1","kind":"Node","name":"%s"}}' "$node" \
+        | kubectl create --raw '/api/v1/namespaces/default/pods/nobody/binding?dryRun=All' -f - 2>&1 || true)"
+      grep -qF 'may not tolerate its taint' <<<"$pod" && grep -qF 'only the scheduler binds a pod to a node' <<<"$hand" && break
+      [ "$n" -lt 60 ] || { echo "admission/egress-node.yaml does not refuse both after a minute, so no way out is opened: $(head -c 300 <<<"$pod") | $(head -c 300 <<<"$hand")" >&2; exit 1; }
       sleep 1
     done
+    # And whoever came before the policies has not stayed.
+    others="$(kubectl get pods -A --field-selector "spec.nodeName=$node" --no-headers | awk '$1 != "gateway" && $1 != "kube-system" {print $1 "/" $2}')"
+    [ -z "$others" ] || { echo "on the egress node already, so no way out is opened: $others" >&2; exit 1; }
+    # A Secret left by an earlier run holds an expired token, and one written
+    # by a client-side apply keeps its copy in an annotation, which kubectl
+    # goes on updating.
+    kubectl -n inference delete secret anthropic-token --ignore-not-found >/dev/null
     # Before the bridge's REJECT (airgap.sh close), so it is the one exception.
     # shellcheck disable=SC2046
     sudo iptables -C DOCKER-USER $(rule) 2>/dev/null || sudo iptables -I DOCKER-USER 1 $(rule)

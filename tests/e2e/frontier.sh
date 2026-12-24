@@ -15,6 +15,7 @@
 #   4. on the egress node, the API's range answers on 443 (the control for
 #      3) and nothing else outside does: not another address, not another
 #      port of the API's own, not DNS, and no outside name resolves
+#   5. the Secret with the API token carries no annotation, so no second copy
 #
 # The model's answers, through that one way, are judged by scripts/evals.sh.
 # Writes $E2E_RESULTS (one JSON document) when set.
@@ -138,6 +139,15 @@ else
   pass "from the egress node, a pod resolves no outside name, api.anthropic.com included: the gateway is given the address"
 fi
 kubectl -n gateway delete pod probe-egress --wait=true >/dev/null 2>&1
+
+step "5. the token is in one place"
+# Names alone, whatever the answer: an annotation here could hold the token.
+# shellcheck disable=SC2016
+if names="$(kubectl -n inference get secret anthropic-token -o go-template='{{range $k, $v := .metadata.annotations}}{{$k}} {{end}}' 2>&1)" && [ -z "$names" ]; then
+  pass "the Secret with the API token has no annotation: no second copy of it"
+else
+  fail "the Secret with the API token should have no annotation; asked for their names, the cluster said: $(head -c 200 <<<"$names")"
+fi
 kubectl -n default delete pod probe-other --wait=false >/dev/null 2>&1
 
 printf '\n'; printf '%s\n' "${results[@]}"

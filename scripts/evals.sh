@@ -59,7 +59,10 @@ kubectl -n agents create configmap evals --from-file="$ROOT/evals/harness.py" --
 # Job through kubectl's stdin. An hour longer than the Job may run, two hours
 # by default: the Job cannot outlive its deadline, so the tokens do, by that
 # hour and no more. Server-side, since a client-side apply would keep them all
-# in the Secret's last-applied-configuration annotation too.
+# in the Secret's last-applied-configuration annotation too; and the Secret of
+# an earlier run goes first, since kubectl keeps such an annotation up to date
+# where it finds one.
+kubectl -n agents delete secret people-tokens --ignore-not-found >/dev/null
 python3 - "$ROOT/manifests/mcp/policy.json" "$((EVALS_DEADLINE_SECONDS + 3600))" <<'PY' | kubectl apply --server-side --force-conflicts -f - >/dev/null
 import base64, json, subprocess, sys
 policy = json.load(open(sys.argv[1]))
