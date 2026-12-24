@@ -58,17 +58,22 @@ kubectl -n agents create configmap evals --from-file="$ROOT/evals/harness.py" --
 # audience, minted here as a front end would at sign-in and handed to the
 # Job through kubectl's stdin. An hour longer than the Job may run, two hours
 # by default: the Job cannot outlive its deadline, so the tokens do, by that
-# hour and no more.
-python3 - "$ROOT/manifests/mcp/policy.json" "$((EVALS_DEADLINE_SECONDS + 3600))" <<'PY' | kubectl apply -f - >/dev/null
-import json, subprocess, sys
+# hour and no more. Server-side, since a client-side apply would keep them all
+# in the Secret's last-applied-configuration annotation too; and the Secret of
+# an earlier run goes first, since kubectl keeps such an annotation up to date
+# where it finds one.
+kubectl -n agents delete secret people-tokens --ignore-not-found >/dev/null
+python3 - "$ROOT/manifests/mcp/policy.json" "$((EVALS_DEADLINE_SECONDS + 3600))" <<'PY' | kubectl apply --server-side --force-conflicts -f - >/dev/null
+import base64, json, subprocess, sys
 policy = json.load(open(sys.argv[1]))
 tokens = {}
 for sub in policy["people"]:
     ns, name = sub.split(":")[2:4]
-    tokens[name] = subprocess.run(["kubectl", "-n", ns, "create", "token", name, "--audience", policy["people_audience"],
-                                   "--duration", sys.argv[2] + "s"], check=True, capture_output=True, text=True).stdout.strip()
+    token = subprocess.run(["kubectl", "-n", ns, "create", "token", name, "--audience", policy["people_audience"],
+                            "--duration", sys.argv[2] + "s"], check=True, capture_output=True, text=True).stdout.strip()
+    tokens[name] = base64.b64encode(token.encode()).decode()
 print(json.dumps({"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
-                  "metadata": {"name": "people-tokens", "namespace": "agents"}, "stringData": tokens}))
+                  "metadata": {"name": "people-tokens", "namespace": "agents"}, "data": tokens}))
 PY
 kubectl -n agents delete job evals --ignore-not-found --wait=true >/dev/null 2>&1
 # The agent reaches its model through the gateway, by the model's name. The

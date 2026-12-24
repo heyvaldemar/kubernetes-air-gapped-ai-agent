@@ -6,7 +6,7 @@
 # and a name with no route is refused at the gateway. A caller shows who it is
 # with a service account token made for the gateway's audience and signed by
 # the cluster; without one it is refused with 401. The quota follows that
-# identity: the support agent may send 100 requests a minute and 100,000 tokens,
+# identity: the support agent may send 150 requests a minute and 170,000 tokens,
 # any other workload 3 requests and 1,000 tokens, and a request over either is
 # refused with 429 while every other workload is still served. Nothing here
 # reaches outside the boundary:
@@ -83,13 +83,13 @@ spec:
 # server's discovery document, so the gateway checks a token without fetching
 # anything. The token stops here: the gateway removes it before the request
 # goes on. The limit is keyed on the token's subject, never on a header the
-# caller writes. The agent's 100 a minute is 1.85 times its busiest minute
-# in the evals under that limit, 54 answers from a model outside (run
-# 39476144885; 49 from one inside), and its 100,000 tokens 1.84 times the
-# busiest 54,410, both counted by the harness (docs/decisions/0011-the-gateway-
-# knows-who-is-calling.md, 0012-a-token-budget-per-caller.md, 0014, amended
-# 2026-11-15, and these lines 2026-12-05: the 50 and 50,986 they once named
-# were the minute under the old limits). A token budget is
+# caller writes. The agent's 150 a minute is 1.97 times its busiest minute
+# in the evals, 76 answers from a model outside (run 47531945280, 2026-12-05),
+# and its 170,000 tokens 1.99 times the 85,450 of the same minute, both
+# counted by the harness (docs/decisions/0011-the-gateway-knows-who-is-
+# calling.md and 0012-a-token-budget-per-caller.md, amended 2026-12-24: under
+# the 100 and 100,000 of before, a seventh of the tokens was left). A token
+# budget is
 # settled once an answer is complete, so the request that crosses it is
 # served and the next one is refused.
 apiVersion: agentgateway.dev/v1alpha1
@@ -113,8 +113,8 @@ spec:
         - condition: 'jwt.sub == "system:serviceaccount:agents:support-agent"'
           policy:
             local:
-              - {key: jwt.sub, requests: 100, unit: Minutes}
-              - {key: jwt.sub, tokens: 100000, unit: Minutes}
+              - {key: jwt.sub, requests: 150, unit: Minutes}
+              - {key: jwt.sub, tokens: 170000, unit: Minutes}
         - policy:
             local:
               - {key: jwt.sub, requests: 3, unit: Minutes}

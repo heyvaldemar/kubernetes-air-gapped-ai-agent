@@ -27,7 +27,7 @@ KUBECTL = r"""#!/usr/bin/env bash
 # A cluster made up for tests/static/evals-gate.py: the evals Job has failed.
 case " $* " in
   *" create token "*) printf 'token\n' ;;
-  *" apply -f - "*) cat >/dev/null ;;
+  *" apply "*) cat >/dev/null ;;
   *" get svc "*) printf 'gw' ;;
   *" get job evals "*) printf '1' ;;
   *" logs job/evals -c agent "*) cat "$KUBE_FAKE/agent.log" ;;

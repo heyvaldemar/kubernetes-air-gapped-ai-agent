@@ -62,7 +62,11 @@
 #                 gateway's backend reads its token from a Secret, never a
 #                 key written in; and the egress node's admission policy
 #                 still refuses all three ways onto the node, exempting only
-#                 kube-system and the gateway's namespace
+#                 kube-system and the gateway's namespace, and lets nobody but
+#                 the scheduler bind a pod to a node; the policy is in force
+#                 before the firewall opens; and a Secret that holds a token
+#                 is applied server-side, which keeps no copy of it in an
+#                 annotation
 #   aws           the AWS run (ADR 18): aws/ declares no internet gateway, NAT,
 #                 egress-only gateway, peering, transit attachment or route;
 #                 its Terraform tests pass against a mocked provider (no route
@@ -1151,10 +1155,21 @@ for needle, what in (("t.?key.orValue('') == 'boundary.heyvaldemar.com/egress'",
 exempt = re.search(r"operator: NotIn, values: \[([^\]]*)\]", eg)
 if not exempt or sorted(v.strip() for v in exempt.group(1).split(",")) != ["gateway", "kube-system"]:
     bad.append("admission/egress-node.yaml exempts %s, not kube-system and gateway alone" % (exempt and exempt.group(1)))
-if "validationActions: [Deny]" not in eg:
-    bad.append("admission/egress-node.yaml's binding does not deny")
+if eg.count("validationActions: [Deny]") != 2:
+    bad.append("admission/egress-node.yaml's two bindings do not both deny")
+if "resources: [pods/binding, bindings]" not in eg or "    - expression: request.userInfo.username == 'system:kube-scheduler'\n" not in eg:
+    bad.append("admission/egress-node.yaml lets someone other than the scheduler bind a pod to a node, past the taint")
+policy, hole = fs.find('kubectl apply -f "$ROOT/admission/egress-node.yaml"'), fs.find("sudo iptables -I DOCKER-USER")
+if not 0 < policy < hole:
+    bad.append("scripts/frontier.sh opens the firewall before the egress node's admission policy is applied")
+if 'subprocess.run(["kubectl", "apply", "--server-side",' not in fs or "stringData" in fs:
+    bad.append("scripts/frontier.sh does not apply the token's Secret server-side: a client-side apply copies the token into an annotation")
+ev = open("scripts/evals.sh").read()
+if "<<'PY' | kubectl apply --server-side --force-conflicts -f - >/dev/null\nimport base64" not in ev or "stringData" in ev:
+    bad.append("scripts/evals.sh does not apply the people's tokens server-side: a client-side apply copies them into an annotation")
 print("\n".join(bad) or "the one way out is Anthropic's API range on TCP 443 from the egress node alone; the job runs on main with no stored secret; "
-      "the gateway's token comes from a Secret; only the gateway may run on the egress node")
+      "the gateway's token comes from a Secret, applied with no copy in an annotation; only the gateway may run on the egress node, "
+      "only the scheduler binds a pod to one, and both hold before the firewall opens")
 sys.exit(1 if bad else 0)
 PY
 }
