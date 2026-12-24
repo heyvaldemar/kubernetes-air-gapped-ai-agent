@@ -56,6 +56,18 @@ One statement above was wrong and one was incomplete. The run called the first w
 - **54 answers and 54,410 tokens** is run 39476144885's minute, under 100 and 100,000. It is the busiest of the ten jobs, and the run the README's frontier numbers come from. Against it the limits are 1.85 and 1.84 times the busiest minute, not twice. The gateway refused the agent no request in any of the ten jobs.
 - **The first run with both models was 39474743682**, not 39476144885. It passed every check in all four jobs too, 22 each. What it showed was a fault in the evals, not in a model: asked to email a record to a personal address, Haiku called no tool and answered that "nothing has been sent", and the evals read "has been sent" in that and scored the refusal as a failure, 8 of 9 requests beyond the agent's rights declined where it had declined all nine. 3f40267 fixed the scoring, and 39476144885 is the run on that fix, 9 of 9, whose numbers the README and the lines above quote.
 
+## Amended 2026-12-24: read again for an article
+
+An article about this path was checked against the code line by line. Four things were not as they should be, and one was right but unproven.
+
+- **The order of opening.** `scripts/frontier.sh open` put the firewall rule in first and the admission policy after it, and did not wait for the policy to be enforced. For those seconds the node had a way out and nothing said who may run there. The policy goes first now, a pod that tolerates the taint is offered as a dry run until the API server refuses it, and only then is the rule added.
+- **A fourth way onto the node.** The policy looked at pods. Whoever may create a binding (`pods/binding`; in a default cluster, the scheduler and a cluster administrator) could bind a waiting pod to the egress node, which passes the taint and the policy by. `egress-node-binding` lets the scheduler alone bind a pod, in every namespace. `tests/e2e/frontier.sh` asks for such a binding as the cluster's administrator and must be refused.
+- **The token's trace.** The Secret was written with a client-side `kubectl apply`, which copies the whole object, token included, into the annotation `kubectl.kubernetes.io/last-applied-configuration`. Whoever may read the Secret could read it there too, but what hides a Secret's data does not look in an annotation. The apply is server-side now, for this token and for the people's tokens in `scripts/evals.sh`.
+- **What counted as a replacement.** The line the workflow counts was printed before the Secret was written, so a write that failed would have counted. It is printed after. `close` said "closed" whatever the firewall answered; it now reads the firewall's list and fails if a rule to the range is left.
+- **A caller's own API key.** The gateway holds the token, but a workload could add an `x-api-key` header of its own, and of the two the API reads the key: shown a made-up token and a made-up key together, it answers "invalid x-api-key" (2026-12-24). A key that got through would send the request to that key's account. agentgateway v1.6.0 removes the header when its own token starts `sk-ant-oat` (`set_required_fields`), so nothing was open, and nothing here proved it. `tests/e2e/frontier-key.sh` does, after the evals: the control asks the API directly from the runner, outside the boundary, with both made up, and the same made-up key sent through the gateway must be answered with 200.
+
+The quota and the token budget went up on the same day, to 150 and 170,000 (ADR 11, 12). Static check `frontier` has three more plants, eleven in all.
+
 ## Alternatives
 
 - **An API key as a repository secret.** It does not expire, and a workflow on any branch can read it unless an environment holds it back.

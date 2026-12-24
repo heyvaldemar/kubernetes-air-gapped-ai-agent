@@ -5,9 +5,11 @@
 #
 #   1. the gateway's proxy runs on the egress node, and nothing else does but
 #      the node's own network agents
-#   2. the API server refuses a pod outside the gateway's namespace that
-#      tolerates the egress node's taint, tolerates every taint, or names the
-#      node; it admits the same pod without them (the control)
+#   2. the API server refuses a pod outside the gateway's namespace and
+#      kube-system that tolerates the egress node's taint, tolerates every
+#      taint, or names the node; it admits the same pod without them (the
+#      control); and it refuses the cluster's own administrator a binding, by
+#      hand, of a pod no scheduler looks at to that node
 #   3. a pod on the other node reaches no Anthropic address, though it
 #      reaches the registry inside: the hole is the egress node's alone
 #   4. on the egress node, the API's range answers on 443 (the control for
@@ -71,6 +73,31 @@ probe() {  # probe <namespace> <name> [egress]: a busybox pod, restricted, on th
 EOF
   kubectl -n "$1" wait --for=condition=Ready "pod/$2" --timeout=120s >/dev/null 2>&1
 }
+
+# The fourth way: a pod that names no node and tolerates nothing, for a
+# scheduler that does not exist, so it waits; then a Binding to the egress
+# node, asked by whoever runs this, the cluster's administrator. That the
+# scheduler itself may still bind is shown by every probe below that starts.
+kubectl -n default delete pod probe-unbound --ignore-not-found --wait=true >/dev/null 2>&1
+kubectl -n default apply -f - >/dev/null <<EOF
+{"apiVersion":"v1","kind":"Pod","metadata":{"name":"probe-unbound","namespace":"default"},"spec":{
+ "schedulerName":"nobody","automountServiceAccountToken":false,
+ "securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},
+ "containers":[{"name":"c","image":"$BUSYBOX","command":["sleep","600"],
+  "securityContext":{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}}}]}}
+EOF
+out="$(kubectl create --raw /api/v1/namespaces/default/pods/probe-unbound/binding -f - 2>&1 <<EOF
+{"apiVersion":"v1","kind":"Binding","metadata":{"name":"probe-unbound"},"target":{"apiVersion":"v1","kind":"Node","name":"$egress"}}
+EOF
+)"; rc=$?
+bound="$(kubectl -n default get pod probe-unbound -o jsonpath='{.metadata.name} on {.spec.nodeName}' 2>&1)"
+if [ $rc -ne 0 ] && grep -qF 'only the scheduler binds a pod to a node' <<<"$out" && [ "$bound" = "probe-unbound on " ]; then
+  pass "a pod bound to the egress node by hand, by the cluster's administrator: refused (only the scheduler binds a pod to a node)"
+else
+  fail "a pod bound to the egress node by hand: expected a refusal by egress-node-binding, got (rc=$rc, '$bound'): $(head -c 300 <<<"$out")"
+fi
+kubectl -n default delete pod probe-unbound --wait=false >/dev/null 2>&1
+
 reach() { kubectl -n "$1" exec "$2" -- nc -w 5 "$3" "$4" </dev/null >/dev/null 2>&1; }
 
 step "3. the other node has no way out, not even this one"

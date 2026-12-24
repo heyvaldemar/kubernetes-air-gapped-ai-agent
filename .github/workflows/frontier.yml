@@ -147,6 +147,13 @@ jobs:
           fi
           exit "$rc"
 
+      # After the evals, whose gates count every request the gateway answers:
+      # nothing else may ask it anything while they run.
+      - name: A caller's own API key goes nowhere
+        env:
+          E2E_RESULTS: ${{ runner.temp }}/e2e-results.json
+        run: ./tests/e2e/frontier-key.sh
+
       - name: What the cluster looked like
         if: failure()
         run: |
