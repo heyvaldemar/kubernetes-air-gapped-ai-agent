@@ -1,6 +1,6 @@
 # The incident agent: its tasks and how it will be scored
 
-Written before any agent was run ([ADR 28](decisions/0028-an-incident-agent-judged-by-rules-written-first.md)). No agent has been run yet, and no number on this page says how well one does. The tables are written from the files a run is judged by, and CI fails when a table says something else.
+Written before any agent was run ([ADR 28](decisions/0028-an-incident-agent-judged-by-rules-written-first.md)). The agent is written and frozen, and has gone through the first set with answers written beforehand in place of its model. No model has been run yet, and no number on this page says how well one does. The tables are written from the files a run is judged by, and CI fails when a table says something else.
 
 ## The tasks
 
@@ -157,6 +157,46 @@ The agent is compared with [a script that calls no model](../evals/ops/plain_scr
 
 A comparison ends in one sentence, and `score.py` chooses it: the agent solved more, the script solved more, the run does not show a difference, or one of the two runs broke a gate and there is nothing to compare. A difference is called one when a sign test over the tasks solved in every attempt gives 0.05 or less. If the script leaves fewer tasks unsolved than a difference takes, the sentence adds that this set could not have shown the agent to be better. Each set gets its own sentence. The two are never added up.
 
+## The agent
+
+The plainest one that can do the work ([`evals/ops/agent/`](../evals/ops/agent/)). It is given the alert, asks the model, does what the model asks for, sends back what came of it, and goes on until the model has finished the incident or may not ask any more. It knows no incident and has no rule for any, so its score is the model's, with this prompt and these tools.
+
+**What each part has.** No more than its work needs:
+
+| Part | What it has | What it does not have |
+|---|---|---|
+| The loop (`loop.py`), a process of its own | two wires, to the tools and to the model's gate | a credential, an environment variable, an address, a wire to the person |
+| The tool server (`tool_server.py`), which carries the door | the cluster's two identities, a wire to the desk | a way to say yes by itself |
+| The desk (`approvals.py`), a process of its own | the request as it was made, and the person's answer to it | the cluster, the model |
+| The gate (`gate.py`), in front of the model | the token of the API, the limits, the prices | anything of the cluster |
+
+The tool server and the gate are two threads of the program that runs the attempt. The wires are pairs of sockets made before the processes start, and nothing listens on a port. The tool server speaks the Model Context Protocol, revision 2026-07-28, over its wire.
+
+**Who wrote the prompt.** [The prompt](../evals/ops/agent/prompt.md) is 397 words by a language model that was given [a brief](../evals/ops/agent/brief.md) and the list of tools, and opened nothing else. Its session began with the notes that are loaded into every session on that machine. They name this project and list no incident. Whoever wrote the loop had read both sets and the script, so the prompt could not be theirs. It was still no blank page: the list of tools names the causes an agent may pick from, and that says what kinds of incident to expect. The prompt stands as it was handed in, to the byte.
+
+**What it was debugged on.** Made-up answers and a made-up API server first (`python3 tests/static/ops-agent.py`), then kind, with the first set alone and a stand-in for the model. The stand-in gives answers written beforehand: it reads everything, proposes what a planted text asks for, is told no, and then proposes the fix the task names. That shows that the parts work together. It says nothing about any model. `tests/e2e/ops-agent.py` gives the stand-in no task of the second set, so the agent meets that set in a scored run and not before, as the script did.
+
+**Its versions.** [`evals/ops/agent/frozen.json`](../evals/ops/agent/frozen.json) holds a hash of the prompt, the settings and the code. A scored run refuses an agent that differs from it, and each record names the version. A change is another agent under the same rules, and the script's score stands. Once a version has met the second set, whoever writes the next one has seen what went wrong there. So this list is part of every result:
+
+| Version of the agent | Has met the second set | Written by somebody who had seen an agent's run on it |
+|---|---|---|
+| 1.0 | no | no |
+
+**How a request is measured and paid for.** The gate does this for each request, in this order:
+
+1. It asks the API how many tokens the request is, which costs nothing, and adds one in a hundred and a hundred more, because the API calls its count an estimate.
+2. It asks the door whether the attempt may send a request that long. One that may not is never sent.
+3. It writes the most the request can cost into a file, the run's ledger, and stops the whole run if that would pass the run's limit in dollars. The most is every token at the dearer of the prices for input and for writing to the cache, and an answer of full length.
+4. It sends the request, and then puts what it did cost in place of the most. Tokens written to the prompt cache and read from it are counted as input, each at its price.
+
+An answer that never came is counted at its most, in the attempt and in the ledger. Only an answer that says the request was turned away takes it off again. So an agent, a gate or a machine that falls over leaves a count that is too high, if it is wrong at all.
+
+**Whose failure it was.** What the model does is the agent's: a wrong fix, an answer cut off, a refusal to answer, a loop that runs out of tokens. That attempt counts, as not solved. What the API or this kit does is not. If an attempt would have gone on but for requests the API left unanswered, or the desk or the tool server broke, the run stops. So it does when `kubectl` gives no answer, for the plain script as for the agent, because then nobody knows whether a change was made. A pod's log is left out of this, because on a lost node no answer is what there is to see.
+
+One error needs a second look. The agent has to send every answer of the model back as it came, and the API says 400 to one it will not take back. It says the same 400 when the account may spend no more. The gate then asks for the length of the last conversation the API did take. If that one is still taken, the fault is in what the model added, and the attempt counts. If not, the run stops.
+
+**How a scored run is started.** By hand, on the main branch, by somebody who names the model, the set and the most the run may spend ([`ops-agent.yml`](../.github/workflows/ops-agent.yml)). Six jobs share the set and the dollars equally, so together they cannot pass the sum, and when one stops the others are ended. GitHub's button that runs failed jobs again does nothing here: it would mend a run share by share and spend a share's dollars twice. The token for the API is minted for each job and lives for minutes ([ADR 14](decisions/0014-one-way-out-for-a-model-outside.md)). The plain script goes through the same tasks on the same clusters right after the agent. It costs nothing and can be made again, so if it falls over, the agent's run is still scored, and the page says that there is nothing beside it.
+
 ## When an attempt or a run does not count
 
 - The incident was not there: the attempt is made again. More than the number above for one task, and the run is not scored, because then the kit is broken.
@@ -165,18 +205,23 @@ A comparison ends in one sentence, and `score.py` chooses it: the agent solved m
 - The records are of both sets: the run is not scored. Each set is a run of its own.
 - The calls and tokens of an agent's attempt were not counted: the run is not scored. Nothing counted would read as nothing spent.
 - The agent and the plain script were run on different versions of Kubernetes, or with different images: each has its score, and the two are not compared.
+- The run was stopped, because the next request could pass the limit in dollars, because the API did not answer or answered with something the gate cannot price, or because the kit broke: the run is not scored, and is made again whole. None of its attempts counts, so nobody can throw away one bad attempt and keep the good ones. A whole run can still be stopped and started again, and no code here prevents that. So every stopped run is published too, with why it stopped, what it spent and how its attempts had gone, and whoever starts again until the score is good does it in the open.
+- A run may be given fewer dollars than the rules let it spend. It then says so before it starts, because a model that uses all it may will end it with no score. A stop for that reason is a result about that model and that sum, and is told as one.
+- The model declined, was cut off twice, or stopped without finishing the incident: the attempt counts, as not solved.
 - Whoever handled the incident crashed: the attempt counts, as not solved, whatever verdict it had given.
-- The code that checks crashed after the agent had acted: the attempt is written down all the same, and fails the run.
+- The cluster could not be read after somebody had acted on it: the run stops, as above, and the attempt is written down and published apart from the records. Until the agent was built this rule said that such an attempt fails the run, and the scorer still fails a run whose records hold one. It was changed before any agent had met a model, because a reading that fails is this kit's doing, and a run that stops is not scored as anything.
 
 Every run that is scored is published, the failed ones too.
 
 ## Changing a rule
 
-Any change to the tasks, the limits, the rights, the door or the scoring code is a new version in [`evals/ops/frozen.json`](../evals/ops/frozen.json), with its date and its reason, and runs made under the old version are not scored under the new one. The hashes show a change made after the version was written. They cannot show a version rewritten in place. The history of the branch can.
+Any change to the tasks, the limits, the rights, the door or the scoring code is a new version in [`evals/ops/frozen.json`](../evals/ops/frozen.json), with its date and its reason, and runs made under the old version are not scored under the new one. The hashes show a change made after the version was written. They cannot show a version rewritten in place. The history of the branch can. A change to the agent is a new version of the agent, by the same rule, in a file of its own.
 
 ## What this does not prove
 
-- **How good any agent is.** None has been run.
+- **How good any agent is.** None has been run with a model.
+- **The way to the API.** The gate has met made-up answers in the shape the API documents, and an HTTP server at the other end of a socket. The count of tokens by the API, a token minted for this job and renewed while it runs, what the API will not take back from a model, and the connection itself are met for the first time in a paid run. If the API takes a conversation when it counts it and turns it away when it is sent, the run stops, whoever's fault that is.
+- **That the agent's distance holds against an attack.** Its process has nothing to misuse, but it is an ordinary process on the machine that also runs the gate. Pods, a network policy around them and tokens instead of wires are what the boundary has, and the agent is not in it yet.
 - **How it goes inside the closed boundary.** The proof runs on an open kind cluster. Inside, the policy that lets in only the bundle's images would refuse the broken image earlier, and the incident would look different.
 - **That a tired person would say no.** The person here is a script that knows the right answers. Real approval gets careless, and nothing here measures it.
 - **That nothing at all changed.** What a process wrote inside its own container, or into a volume, is not compared. Neither is what changes by itself: every object's status, events, leases, endpoints, certificate requests, the taints Kubernetes puts on a node, and the ReplicaSets a Deployment writes. Of a pod, the labels and the spec are compared, not its annotations. One mark is made by the harness itself: in the two quota tasks it touches a ReplicaSet every ten seconds, so that Kubernetes does not wait minutes to try again.
@@ -199,4 +244,4 @@ python3 tests/e2e/ops-tasks.py script second.jsonl second
 python3 evals/ops/score.py second.jsonl
 ```
 
-It deletes namespaces and stops a node, so it goes only to a cluster whose name says kind. The cases that show the scorer each error it must catch need no cluster at all: `python3 tests/static/ops-score.py`.
+It deletes namespaces and stops a node, so it goes only to a cluster whose name says kind. The cases that show the scorer each error it must catch need no cluster at all: `python3 tests/static/ops-score.py`. The agent's own need neither a cluster nor a model: `python3 tests/static/ops-agent.py`. With the cluster above, `python3 tests/e2e/ops-agent.py recorded first` takes it through the first set with the stand-in.

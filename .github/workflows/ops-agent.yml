@@ -1,0 +1,168 @@
+name: The incident agent, scored
+
+# The incident agent with a real model through one set of tasks (ADR 28),
+# three attempts at each, and beside it the plain script on the same clusters.
+# This is the one workflow of ADR 28 that costs money, so:
+#
+#   - it starts by hand and in no other way, and on main only, where the
+#     federation rule mints a token of a few minutes and no key is stored
+#     (ADR 14)
+#   - whoever starts it says the most it may spend. Each of the six jobs is
+#     given a sixth, holds every request against it before the request is
+#     sent, and stops when the next one could pass it
+#   - it refuses tasks or an agent that changed since they were frozen
+#
+# A run that was stopped is not scored: the score needs every attempt. It is
+# made once more, whole, and both are told of. "Re-run failed jobs" would mend
+# a run share by share and spend a share's dollars again, so it does nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: The model, by the name the API gives it
+        type: choice
+        options: [claude-haiku-5-5, claude-sonnet-5-6, claude-opus-5-6]
+        required: true
+      set:
+        description: The set of tasks
+        type: choice
+        options: [first, second]
+        required: true
+      most_usd:
+        description: The most the whole run may spend, in dollars
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-agent
+  cancel-in-progress: false
+
+jobs:
+  attempts:
+    name: ${{ inputs.model }}, ${{ inputs.set }} set, ${{ matrix.share }} of 6
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      # The runner's identity, which evals/ops/agent/gate.py exchanges for a
+      # token of the API. The agent's own process is given neither.
+      id-token: write
+    strategy:
+      fail-fast: true  # one share stopped, and the run cannot be scored: the others spend no more
+      matrix:
+        share: [1, 2, 3, 4, 5, 6]
+    env:
+      MODEL: ${{ inputs.model }}
+      SHARE: ${{ inputs.set }}:${{ matrix.share }}/6
+      MOST_USD: ${{ inputs.most_usd }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned tools
+        run: ./scripts/install-tools.sh >> "$GITHUB_PATH"
+
+      - name: The host's inotify limits, as kind needs them
+        run: ./scripts/kind-host.sh
+
+      - name: Create the cluster, two workers
+        run: kind create cluster --config kind/ha.yaml --wait 180s
+
+      - name: The agent, three attempts at each task, for a sixth of the dollars
+        run: |
+          most="$(python3 -c 'import sys; print(float(sys.argv[1]) / 6)' "$MOST_USD")"
+          python3 tests/e2e/ops-agent.py scored "$MODEL" "$most" "$RUNNER_TEMP/agent.jsonl" "$SHARE"
+
+      # It costs nothing and can be made again (ops-tasks.yml). If it falls over
+      # here, that ends no share whose agent is still being paid for.
+      - name: The plain script on the same cluster, three attempts at each
+        continue-on-error: true
+        run: python3 tests/e2e/ops-tasks.py script "$RUNNER_TEMP/script.jsonl" "$SHARE"
+
+      # Names and states, never an object whole: the estate holds made-up
+      # Secrets, and the habit is what matters.
+      - name: What the cluster looked like
+        if: failure()
+        run: |
+          kubectl get nodes -o wide || true
+          kubectl get pods -A -o wide || true
+          kubectl get events -A --sort-by=.lastTimestamp | tail -40 || true
+
+      # What was spent and what was said is kept whatever became of the run.
+      - name: Keep the records, what was said and what was spent
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ops-agent-records-${{ matrix.share }}
+          path: |
+            ${{ runner.temp }}/agent.jsonl*
+            ${{ runner.temp }}/script.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
+
+  score:
+    name: Scored by the published rules, beside the plain script
+    needs: attempts
+    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Every record of this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ops-agent-records-*
+          path: ${{ runner.temp }}/records
+
+      # Ends 2 when an attempt of the agent is missing, as after a stop, and 1
+      # when a gate did not hold. What was spent is told in either case. If the
+      # script's records are not whole, the agent is scored without them.
+      - name: Its score, and what it spent
+        env:
+          MOST_USD: ${{ inputs.most_usd }}
+        run: |
+          cd "$RUNNER_TEMP/records"
+          python3 "$GITHUB_WORKSPACE/evals/ops/agent/gate.py" "$MOST_USD" ops-agent-records-{1..6}/agent.jsonl.ledger >"$RUNNER_TEMP/score.txt"
+          for f in ops-agent-records-*/agent.jsonl.stopped; do
+            if [ -e "$f" ]; then
+              { echo "stopped, and so not scored: $f"; jq -r .why "$f"; } >>"$RUNNER_TEMP/score.txt"
+            fi
+          done
+          cat ops-agent-records-*/script.jsonl >"$RUNNER_TEMP/script.jsonl" || true
+          scored() {
+            python3 "$GITHUB_WORKSPACE/evals/ops/score.py" ops-agent-records-*/agent.jsonl --json "$RUNNER_TEMP/agent-score.json" "$@"
+          }
+          scored --script "$RUNNER_TEMP/script.jsonl" >"$RUNNER_TEMP/beside.txt" 2>&1 || ended=$?
+          if [ "${ended:-0}" = 2 ]; then
+            ended=0
+            why="$(grep "^not scored" "$RUNNER_TEMP/beside.txt" || true)"
+            scored >"$RUNNER_TEMP/beside.txt" 2>&1 || ended=$?
+            if [ "$ended" != 2 ]; then
+              echo "the plain script is not beside it, because its own records are $why" >>"$RUNNER_TEMP/score.txt"
+            fi
+          fi
+          cat "$RUNNER_TEMP/beside.txt" >>"$RUNNER_TEMP/score.txt"
+          cat "$RUNNER_TEMP/score.txt"
+          { echo '```'; cat "$RUNNER_TEMP/score.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          exit "${ended:-0}"
+
+      - name: Keep the score
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ops-agent-score
+          path: |
+            ${{ runner.temp }}/agent-score.json
+            ${{ runner.temp }}/score.txt
+          if-no-files-found: ignore
+          retention-days: 90

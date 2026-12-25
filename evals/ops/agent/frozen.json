@@ -1,0 +1,22 @@
+{
+ "_why": "What the agent is, by hash, newest version last (evals/ops/freeze.py --agent).",
+ "versions": [
+  {
+   "version": "1.0",
+   "date": "2026-12-25",
+   "why": "The first version. It was debugged on the first set, with answers written beforehand in place of a model, and on made-up cases. It has met neither the second set nor a model.",
+   "set": "4e815c5b0c935771776717b2215b88c34db9ac9ffc262cbdf12bc39d08501d53",
+   "files": {
+    "agent/prompt.md": "f487b423eba2e8830221aaeaea3e29b1006a2bef059e311534300774924b115b",
+    "agent/settings.json": "a10e4d06df40bb25a67efa78ba2f3c76d8af3b0e14be5d7120577ae68ef4172a",
+    "agent/loop.py": "95b12312425a2f3be0395375cdcdfbd9fe9eb274afba25bed5e6663ea916dea2",
+    "agent/tool_server.py": "693493b6927990f71d43c494a00b3d4b94ff7a00444666d3c52c0f8ff30093bb",
+    "agent/approvals.py": "3c26aa17be2b0f7d15933d20df44c5dd4854212fab93fa225fc36a2991a62f4a",
+    "agent/gate.py": "10803ec1e0e5550a6a03eb6a75446d9af8746891d945ed60acb835d3a6664b97",
+    "agent/run.py": "2042b28258b13a59cf037b5cc3dc6b6f5c182a647f523dd95fdf476450e6e0e6",
+    "agent/wire.py": "d022293cea511e032fdc9f2c633d614bb21682ef404def2cfdc3a4398b634015",
+    "attempts.py": "1c40c9c4a27e039e2e837642286fe96ce28f4a347cd5327dc17eeec71ff9fc64"
+   }
+  }
+ ]
+}

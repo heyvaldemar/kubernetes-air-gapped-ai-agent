@@ -5,7 +5,11 @@ name: The incident agent's tasks
 # and a person's yes, changes nothing else and rolls back; and the plain script
 # the agent will be compared with goes through all of them, three times each,
 # once the tasks are frozen and not before. The last job scores the script by
-# the published rules, on each set by itself. No agent runs here.
+# the published rules, on each set by itself.
+#
+# The incident agent goes through the first set once as well, with answers
+# written beforehand in place of its model, which shows that it works and not
+# how well. No model is called here; a scored run is ops-agent.yml.
 #
 # When the tasks, the rules or the door change, and by hand. The cluster is
 # kind/ha.yaml with nothing of the boundary closed: what that leaves unproven
@@ -17,6 +21,8 @@ on:
       - .github/workflows/ops-tasks.yml
       - evals/ops/**
       - tests/e2e/ops-tasks.py
+      - tests/e2e/ops-agent.py
+      - tests/stand_in.py
       - kind/ha.yaml
       - airgap/images.txt
   push:
@@ -25,6 +31,8 @@ on:
       - .github/workflows/ops-tasks.yml
       - evals/ops/**
       - tests/e2e/ops-tasks.py
+      - tests/e2e/ops-agent.py
+      - tests/stand_in.py
       - kind/ha.yaml
       - airgap/images.txt
   workflow_dispatch:
@@ -89,6 +97,14 @@ jobs:
         run: |
           read -ra tasks <<<"$TASKS"
           python3 tests/e2e/ops-tasks.py script "$RUNNER_TEMP/script.jsonl" "${tasks[@]}"
+
+      - name: The agent with a stand-in for its model, once through each task of the first set
+        if: matrix.set != 'second'
+        env:
+          TASKS: ${{ matrix.tasks }}
+        run: |
+          read -ra tasks <<<"$TASKS"
+          python3 tests/e2e/ops-agent.py recorded "${tasks[@]}"
 
       # Names and states, never an object whole: the estate holds made-up
       # Secrets, and the habit is what matters.
