@@ -114,6 +114,12 @@ The EKS item above, built and measured. The AWS workflow runs on main only ([ADR
   - The step took 27 seconds. The verdict step did not run, as it should not when the check passes.
   - The same run measured the first second again: in standard 8 of 8 new pods were answered, the last answer at 1,180 ms, and in strict none of 8 in 159 tries.
   - The run by hand before it, 50584101329, ended at its first apply and reached none of this ([ADR 18](0018-the-boundary-on-aws.md), 2026-12-20).
+
+  **The first scheduled pass with it** ([run 51554920412](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51554920412), 2026-12-24 at 09:23 UTC, from main at ceeeaea, 141 of 141 checks; its results are kept signed on the `cloud-results` branch):
+  - The evals' agent started behind the whole gate on both models: `wait-for-the-wall` ended 0 after 3 seconds on the CPU and after 2 on the GPU. Task success was 18 of 18 attempts each time.
+  - Without the gate, a pod made from the agents' Job got 24 answers from the API server and 30 from a pod in kube-system, in 58 tries from its first instant. Behind the gate, the same pod got no answer from the API server, a pod in kube-system or the internet in 9 tries in 3 seconds, and the MCP server answered its first try.
+  - The first second again: in standard 8 of 8 new pods were answered, the last answer at 1,030 ms, and in strict none of 8 in 159 tries.
+  - The destroy left nothing of the run or of any earlier one.
 - **Standard, and the window stated: for every other workload.** It is what AWS ships and what this cluster runs. A pod that is the first of its kind on a node is open for about a second before its policies hold (above), and a workload with no gate of its own has that second. What it can reach then is what the run's pods reached, the API server, pods in kube-system and the VPC's endpoints, and not the internet: the VPC has no internet gateway and no NAT ([ADR 18](0018-the-boundary-on-aws.md)).
 - **Strict for the whole cluster: not taken.** It closed the window for every new pod in the run, with or without a gate. Its price was measured in the same run: a pod waits up to a second, and one of eight up to two, for what its policy allows, and every pod off the host network needs a policy (CoreDNS, the EBS CSI driver, Kyverno's controllers, the gateway, and each namespace the checks make), without which a pod made after the turn reaches nothing. The strict step stays in every AWS run, so the mode remains an alternative that is shown to hold: a run fails if a new pod gets out in it.
 
@@ -121,7 +127,7 @@ The EKS item above, built and measured. The AWS workflow runs on main only ([ADR
 
 - Every evals run on kind starts up to about a second later, a median of 606 ms in the measurement, and fails after 60 seconds if the policy never takes hold.
 - A workload written without the gate still gets the window, and admission does not require the gate. Making admission require it is a separate decision.
-- On EKS the first instant is measured on every run, for about seven minutes of the cluster (3 min 28 s and 3 min 51 s in the first run that had both steps), and the agent starts behind the whole gate there: in the first run with it the gate let the agent through after 2 seconds, counted in whole seconds (run 50586917147).
+- On EKS the first instant is measured on every run, for about seven minutes of the cluster (3 min 28 s and 3 min 51 s in the first run that had both steps), and the agent starts behind the whole gate there: in the first run with it the gate let the agent through after 2 seconds, counted in whole seconds (run 50586917147), and again on the schedule after 3 and 2 seconds for the evals' two agents (run 51554920412, 2026-12-24).
 - A workload on EKS with no gate of its own has about a second in which its policies do not hold. This repository states that second and does not close it.
 - On GKE and AKS the first instant remains unmeasured and the gate is half a gate.
 
