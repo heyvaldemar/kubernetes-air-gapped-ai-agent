@@ -13,8 +13,9 @@ end as each case says.
     tests/static/model-build.py
 
 It shows what the script says and how it ends when the build fails, when the
-push fails, when the digest differs from the pin and when all is well. It
-builds nothing.
+push fails, when the digest differs from the pin and when all is well, that
+the image is built from a file of mode 0644 whatever umask the download ran
+under, and how patiently the model is downloaded. It builds nothing.
 """
 import hashlib
 import os
@@ -37,6 +38,8 @@ case "${1:-} ${2:-}" in
       echo 'ERROR: failed to build: unknown: failed to copy: httpReadSeeker: failed open: unexpected status from GET request: 502 Bad Gateway' >&2
       exit 1
     fi
+    # The mode the model file has when the image is built: the image keeps it.
+    printf 'build-mode %s\n' "$(python3 -c 'import os,sys; print("%o" % (os.stat(sys.argv[1]).st_mode & 0o777))' "${@: -1}/model.gguf")" >>"$FAKE/calls"
     dest=""
     for a in "$@"; do case "$a" in type=oci,dest=*) dest="${a#type=oci,dest=}"; dest="${dest%%,*}" ;; esac; done
     d="$(mktemp -d "$FAKE/layout.XXXXXX")"
@@ -48,7 +51,10 @@ case "${1:-} ${2:-}" in
 esac
 """
 CURL = r"""#!/usr/bin/env bash
-# A curl made up for tests/static/model-build.py: it writes the made-up file where -o says.
+# A curl made up for tests/static/model-build.py: it writes the made-up file where -o says,
+# as an Ubuntu user's own process does, with umask 0002 (a file of mode 0664).
+printf 'curl %s\n' "$*" >>"$FAKE/calls"
+umask 0002
 out=""
 while [ "$#" -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; esac; shift; done
 printf 'made up\n' >"$out"
@@ -154,5 +160,26 @@ if ("== registry.boundary.internal:5000/models/made-up@%s" % BUILT) not in out:
 if not any(c.startswith("oras cp ") for c in calls):
     problems.append("nothing was pushed")
 case("D. built, pushed and as pinned: 0", problems)
+
+# E. The file was downloaded under umask 0002, as an Ubuntu user's own process
+# makes it (mode 0664). The image keeps the file's mode, so its digest follows
+# the machine's umask unless the script sets the mode itself: the pin is the
+# image of a 0644 file.
+code, out, calls = run()
+modes = [c.split()[1] for c in calls if c.startswith("build-mode ")]
+problems = []
+if modes != ["644"]:
+    problems.append("the image was built from a file of mode %s, not 644" % (modes or "none"))
+case("E. downloaded under umask 0002: the image is built from a file of mode 0644", problems)
+
+# F. A download that fails with a server error is tried again, patiently:
+# Hugging Face answered 504 four times in a row on 2026-12-23.
+curls = [c for c in calls if c.startswith("curl ")]
+problems = []
+if len(curls) != 1:
+    problems.append("curl was called %d times, not once" % len(curls))
+elif "--retry 8 --retry-delay 15 --retry-max-time 300" not in curls[0]:
+    problems.append("curl is not told to retry 8 times, 15 seconds apart, for 5 minutes at most: %s" % curls[0])
+case("F. the download retries 8 times, 15 seconds apart, for 5 minutes at most", problems)
 
 sys.exit(1 if failures else 0)

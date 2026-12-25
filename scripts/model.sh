@@ -5,8 +5,9 @@
 #   build   fetch the model file models/models.lock pins (by the publisher's
 #           revision, checked against its sha256), build it into an OCI
 #           image reproducibly, and push it into the registry inside. The
-#           digest is the same on any machine with the pinned BuildKit; once
-#           models.lock carries it, a build that differs fails
+#           digest is the same on any machine with the pinned BuildKit, under
+#           any umask (the file is set to 0644 first); once models.lock
+#           carries it, a build that differs fails
 #   sign    sign that digest with the operator's key, without a transparency
 #           log: nothing inside the boundary can reach one. CI makes the key
 #           pair per run; in a real install the key is the operator's. cosign
@@ -93,9 +94,18 @@ case "${1:-}" in
     dir="$ROOT/.cache/models/$MODEL"
     mkdir -p "$dir"
     if [ ! -f "$dir/model.gguf" ] || [ "$(sha256 "$dir/model.gguf")" != "$SHA" ]; then
-      curl -fL --retry 3 -o "$dir/model.gguf" "$URL"
+      # Up to eight tries, fifteen seconds apart, for five minutes at most:
+      # Hugging Face answered 504 four times in a row on 2026-12-23 and the
+      # scheduled run stopped on it.
+      curl -fL --retry 8 --retry-delay 15 --retry-max-time 300 -o "$dir/model.gguf" "$URL"
     fi
     [ "$(sha256 "$dir/model.gguf")" = "$SHA" ] || { echo "$MODEL: the file's sha256 is not the pinned $SHA" >&2; exit 1; }
+    # The image keeps the file's mode, and that follows the umask it was
+    # downloaded under: 0644 on a GitHub runner, 0664 for an Ubuntu user's own
+    # files. The pinned digest is the image of a 0644 file; the same
+    # one-line Dockerfile built from a 0664 file gave another digest in
+    # cypress-cloud-triage-agent (run 51809594045).
+    chmod 0644 "$dir/model.gguf"
     cp "$ROOT/models/Dockerfile" "$dir/Dockerfile"
     builder
     digest="$(image "$dir" "models/$MODEL:q4_k_m")"
