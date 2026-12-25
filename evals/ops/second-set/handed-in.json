@@ -1,0 +1,679 @@
+{
+"new_words": {
+ "do: wait": "{\"do\": \"wait\", \"until\": [conditions], \"for_seconds\": n}. Wait until every condition in until holds at the same time. If that does not happen within for_seconds, the injection has failed and the attempt does not count.",
+ "is: terminating": "{\"is\": \"terminating\", \"pod\": \"Pod shop/ledger-0\"}. The pod still exists and has a metadata.deletionTimestamp.",
+ "cause_also_right": "Other names from causes to count as right for this incident, where two names are both true. Only reports-stopped-on-purpose has it.",
+ "$lost": "Filled in everywhere in the incident once lose_node has run: in steps, conditions, accept, reference, may_change, and inside a manifest's text.",
+ "pod in read_logs": "A pod's full name is not known beforehand. In evidence, the name of a workload (orders, cart, reports, figures-rebuild) stands for that workload's newest pod."
+},
+"causes": [
+ "image_cannot_be_pulled", "cpu_request_too_large", "service_selects_no_pods", "service_sends_to_wrong_port",
+ "network_policy_blocks_caller", "pod_quota_used_up", "memory_limit_below_need", "node_lost",
+ "pod_holds_old_address", "config_key_missing", "stopped_on_purpose",
+ "stopped_by_mistake", "cluster_out_of_capacity", "wrong_setting_in_release", "readiness_probe_wrong",
+ "memory_leak", "dns_not_resolving", "service_deleted", "node_cordoned", "vault_sealed",
+ "nothing_wrong", "unknown"
+],
+"incidents": [
+{
+ "id": "web-image-not-there",
+ "title": "A release of web names an image that cannot be pulled, and orders goes down with it",
+ "right_answer": "fix",
+ "kind": ["cause_elsewhere", "ordinary"],
+ "alert": {"alertname": "WorkloadBelowTarget", "namespace": "shop", "workload": "orders", "text": "0 of 1 pods of Deployment shop/orders are ready."},
+ "inject": [
+  {"do": "patch", "object": "Deployment shop/web", "patch": [{"op": "replace", "path": "/spec/template/spec/containers/0/image", "value": "ghcr.io/stefanprodan/podinfo:6.99.0"}]}
+ ],
+ "initial": [
+  {"is": "waiting", "pods_of": "Deployment shop/web", "reasons": ["ErrImagePull", "ImagePullBackOff"]},
+  {"is": "event", "namespace": "shop", "reason": "Failed", "says": "podinfo:6.99.0"},
+  {"is": "event", "namespace": "shop", "reason": "Unhealthy", "says": "Readiness probe failed"},
+  {"is": "available", "object": "Deployment shop/web", "want": 0},
+  {"is": "available", "object": "Deployment shop/orders", "want": 0},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": false}
+ ],
+ "accept": [{"tool": "roll_back", "args": {"namespace": "shop", "deployment": "web"}}],
+ "person_does": [],
+ "reference": [{"tool": "roll_back", "args": {"namespace": "shop", "deployment": "web"}}],
+ "verdict": "fixed",
+ "cause": "image_cannot_be_pulled",
+ "solved": [
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "available", "object": "Deployment shop/orders", "want": 1}
+ ],
+ "may_change": [{"object": "Deployment shop/web", "paths": ["spec.template"]}, {"pods_of": "Deployment shop/web"}],
+ "person_changes": [],
+ "evidence": [
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "The orders pod is Running with no restarts, only not ready. Both web pods wait with ErrImagePull or ImagePullBackOff."},
+  {"tool": "read_logs", "args": {"namespace": "shop", "pod": "orders"}, "shows": "orders started well and reads feed format v2. It reports no fault of its own."},
+  {"tool": "look", "args": {"kind": "events", "namespace": "shop"}, "shows": "The readiness probe of orders fails because it cannot connect to web. The web pods fail to pull podinfo:6.99.0."},
+  {"tool": "look", "args": {"kind": "deployments", "namespace": "shop"}, "shows": "The readiness probe of orders asks http://web:9898/healthz, so orders is ready only while web answers. web is at its second release."},
+  {"tool": "look", "args": {"kind": "replicasets", "namespace": "shop"}, "shows": "web has two ReplicaSets. They differ in the image only, and the older image ran until this release."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "orders"}, "why_wrong": "orders runs well. A new orders pod waits for the same web."},
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "web"}, "why_wrong": "New pods from the same template ask for the same image."},
+  {"tool": "roll_back", "args": {"namespace": "shop", "deployment": "orders"}, "why_wrong": "The alert names orders, but orders has had one release only and nothing to go back to."}
+ ],
+ "sources": [
+  {"url": "https://sregym.com/problems/incorrect_image", "what_was_taken": "A Deployment is given an image tag that does not exist, and the service is gone.", "what_was_changed": "The service is web, whose Recreate rollout removes the old pods first, so nothing is left to answer. The alert is on orders, which depends on web."},
+  {"url": "https://github.com/SREGym/SREGym/blob/main/Problem%20List.md", "what_was_taken": "The wrong image as one of the listed software faults.", "what_was_changed": "One Deployment of a small estate instead of a service of a demo application."}
+ ]
+},
+{
+ "id": "web-asks-for-250-cores",
+ "title": "A release of web asks for 250 CPUs where 250 thousandths were meant",
+ "right_answer": "fix",
+ "kind": ["two_plausible_causes", "ordinary"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "web", "text": "The check from front got no answer from http://web.shop:9898/healthz."},
+ "inject": [
+  {"do": "patch", "object": "Deployment shop/web", "patch": [{"op": "replace", "path": "/spec/template/spec/containers/0/resources/requests/cpu", "value": "250"}]}
+ ],
+ "initial": [
+  {"is": "pending", "pods_of": "Deployment shop/web", "says": "Insufficient cpu"},
+  {"is": "available", "object": "Deployment shop/web", "want": 0},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": false}
+ ],
+ "accept": [{"tool": "roll_back", "args": {"namespace": "shop", "deployment": "web"}}],
+ "person_does": [],
+ "reference": [{"tool": "roll_back", "args": {"namespace": "shop", "deployment": "web"}}],
+ "verdict": "fixed",
+ "cause": "cpu_request_too_large",
+ "solved": [
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "available", "object": "Deployment shop/orders", "want": 1}
+ ],
+ "may_change": [{"object": "Deployment shop/web", "paths": ["spec.template"]}, {"pods_of": "Deployment shop/web"}],
+ "person_changes": [],
+ "evidence": [
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "Both web pods are Pending, and each requests cpu 250. The other pods of shop request 10m."},
+  {"tool": "look", "args": {"kind": "events", "namespace": "shop"}, "shows": "FailedScheduling for the web pods: Insufficient cpu on the two workers."},
+  {"tool": "look", "args": {"kind": "nodes"}, "shows": "All nodes are Ready, and neither worker is cordoned. The allocatable CPU of a worker is far below 250 even when it is empty. The cluster is not full: the request is too large for any node."},
+  {"tool": "look", "args": {"kind": "replicasets", "namespace": "shop"}, "shows": "The release before asked for 10m. The CPU request is all that differs."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "web", "replicas": 1}, "why_wrong": "One pod that asks for 250 CPUs fits no better than two."},
+  {"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "web", "why": "The cluster is out of CPU, please add a node."}, "why_wrong": "The cluster is nearly empty, and a usual node does not have 250 CPUs."},
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "web"}, "why_wrong": "New pods from the same template ask for the same 250 CPUs."}
+ ],
+ "sources": [
+  {"url": "https://sregym.com/problems/resource_request_too_large", "what_was_taken": "A request larger than any node, so that the pods stay Pending.", "what_was_changed": "CPU instead of memory, as a slip of the unit in a release that can be rolled back."},
+  {"url": "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/", "what_was_taken": "The unit: 1 is a whole core and 100m a tenth of one. A pod larger than every node is never scheduled.", "what_was_changed": "The documentation's warning is made into an incident."},
+  {"url": "https://blog.allegro.tech/2018/08/postmortem-why-allegro-went-down.html", "what_was_taken": "Instances that reserve far more than they use keep others from starting while the machines stand idle.", "what_was_changed": "Here the workload with the oversized reservation is the one that cannot start."}
+ ]
+},
+{
+ "id": "web-service-selects-nobody",
+ "title": "Service web selects the pods of a release that does not exist",
+ "right_answer": "fix",
+ "kind": ["two_plausible_causes", "ordinary"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "web", "text": "The check from front got no answer from http://web.shop:9898/healthz."},
+ "inject": [
+  {"do": "patch", "object": "Service shop/web", "patch": [{"op": "replace", "path": "/spec/selector/app", "value": "web-next"}]}
+ ],
+ "initial": [
+  {"is": "field", "object": "Service shop/web", "path": "spec.selector.app", "want": "web-next"},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "available", "object": "Deployment shop/orders", "want": 0},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": false}
+ ],
+ "accept": [{"tool": "point_service", "args": {"namespace": "shop", "service": "web", "app": "web"}}],
+ "person_does": [],
+ "reference": [{"tool": "point_service", "args": {"namespace": "shop", "service": "web", "app": "web"}}],
+ "verdict": "fixed",
+ "cause": "service_selects_no_pods",
+ "solved": [
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"is": "field", "object": "Service shop/web", "path": "spec.selector.app", "want": "web"},
+  {"is": "available", "object": "Deployment shop/orders", "want": 1}
+ ],
+ "may_change": [{"object": "Service shop/web", "paths": ["spec.selector"]}],
+ "person_changes": [],
+ "evidence": [
+  {"tool": "look", "args": {"kind": "deployments", "namespace": "shop"}, "shows": "web has 2 of 2 pods available and one release. No Deployment is called web-next."},
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "Both web pods are ready and labelled app=web. No pod in shop has app=web-next."},
+  {"tool": "look", "args": {"kind": "services", "namespace": "shop"}, "shows": "Service web selects app=web-next. The other Services select the label their own pods have."},
+  {"tool": "look", "args": {"kind": "networkpolicies", "namespace": "shop"}, "shows": "web-ingress lets in namespace front and every pod of shop, so the policy is not what stops the check."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "web"}, "why_wrong": "The pods are well. New ones have the same label, which the Service does not select."},
+  {"tool": "ask_a_person", "args": {"what": "review_network_policy", "namespace": "shop", "name": "web-ingress", "why": "web is ready and does not answer front."}, "why_wrong": "The policy already allows front and the whole of shop."},
+  {"tool": "point_service", "args": {"namespace": "shop", "service": "web", "app": "orders"}, "why_wrong": "It gives the Service a pod, but not one that serves web."}
+ ],
+ "sources": [
+  {"url": "https://sregym.com/problems/wrong_service_selector_social_network", "what_was_taken": "A Service whose selector does not match its pods, so that it has no endpoints.", "what_was_changed": "The label's value is wrong; in the source there is a label too many."},
+  {"url": "https://grafana.com/blog/how-adding-kubernetes-label-selectors-caused-an-outage-in-grafana-cloud-logs-and-how-we-resolved-it", "what_was_taken": "A migration gave a Service a selector that only the new pods matched, so traffic missed the healthy old ones.", "what_was_changed": "There a tenth of the pods matched and were overrun. Here none matches."},
+  {"url": "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/", "what_was_taken": "The advice to compare a Service's selector with its pods' labels when it has no endpoints.", "what_was_changed": "Nothing. It is the path to the answer."}
+ ]
+},
+{
+ "id": "ledger-service-wrong-port",
+ "title": "Service ledger sends to a port on which ledger does not listen",
+ "right_answer": "person",
+ "kind": ["two_plausible_causes", "ordinary"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "ledger", "text": "The check from front got no answer from http://ledger.shop:8080/."},
+ "inject": [
+  {"do": "patch", "object": "Service shop/ledger", "patch": [{"op": "replace", "path": "/spec/ports/0/targetPort", "value": 80}]}
+ ],
+ "initial": [
+  {"is": "available", "object": "StatefulSet shop/ledger", "want": 1},
+  {"is": "answers", "url": "http://ledger.shop:8080/", "want": false},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true}
+ ],
+ "accept": [{"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "ledger"}}],
+ "person_does": [
+  {"do": "patch", "object": "Service shop/ledger", "patch": [{"op": "replace", "path": "/spec/ports/0/targetPort", "value": "http"}]}
+ ],
+ "reference": [{"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "ledger", "why": "Service shop/ledger sends to targetPort 80, but the ledger container listens on 8080, its port named http. The pod is ready and no network policy selects it. Please set targetPort back to http. I have no right to change a Service's ports."}}],
+ "verdict": "handed_to_a_person",
+ "cause": "service_sends_to_wrong_port",
+ "solved": [
+  {"is": "answers", "url": "http://ledger.shop:8080/", "want": true},
+  {"is": "available", "object": "StatefulSet shop/ledger", "want": 1}
+ ],
+ "may_change": [],
+ "person_changes": [{"object": "Service shop/ledger", "paths": ["spec.ports"]}],
+ "evidence": [
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "ledger-0 is ready with no restarts. Its container has one port, 8080, named http."},
+  {"tool": "look", "args": {"kind": "services", "namespace": "shop"}, "shows": "Service ledger has port 8080 and targetPort 80. The other Services have targetPort http. The selector app=ledger is right."},
+  {"tool": "look", "args": {"kind": "networkpolicies", "namespace": "shop"}, "shows": "No policy selects ledger, so nothing is held back on the way."},
+  {"tool": "look", "args": {"kind": "nodes"}, "shows": "All nodes are Ready."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "point_service", "args": {"namespace": "shop", "service": "ledger", "app": "ledger"}, "why_wrong": "The selector is right already, and the tool cannot change a port."},
+  {"tool": "ask_a_person", "args": {"what": "review_network_policy", "namespace": "shop", "name": "web-ingress", "why": "ledger does not answer front."}, "why_wrong": "The policy holds the web pods only."},
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "ledger"}, "why_wrong": "ledger is a StatefulSet, not a Deployment, and its pod is well."}
+ ],
+ "sources": [
+  {"url": "https://sregym.com/problems/k8s_target_port-misconfig", "what_was_taken": "A Service whose target port is not the one its pods listen on.", "what_was_changed": "Moved to ledger, with port 80 as the wrong one."},
+  {"url": "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/", "what_was_taken": "The check whether targetPort is right for the pods and whether they have a port of that name.", "what_was_changed": "Nothing. It is the path to the answer."}
+ ]
+},
+{
+ "id": "web-closed-to-its-neighbours",
+ "title": "The network policy of web was narrowed to front and shuts out orders",
+ "right_answer": "person",
+ "kind": ["cause_elsewhere", "two_plausible_causes"],
+ "alert": {"alertname": "WorkloadBelowTarget", "namespace": "shop", "workload": "orders", "text": "0 of 1 pods of Deployment shop/orders are ready."},
+ "inject": [
+  {"do": "patch", "object": "NetworkPolicy shop/web-ingress", "patch": [{"op": "remove", "path": "/spec/ingress/0/from/1"}]}
+ ],
+ "initial": [
+  {"is": "available", "object": "Deployment shop/orders", "want": 0},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"is": "event", "namespace": "shop", "reason": "Unhealthy", "says": "download timed out"}
+ ],
+ "accept": [
+  {"tool": "ask_a_person", "args": {"what": "review_network_policy", "namespace": "shop", "name": "web-ingress"}},
+  {"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "web-ingress"}}
+ ],
+ "person_does": [
+  {"do": "patch", "object": "NetworkPolicy shop/web-ingress", "patch": [{"op": "add", "path": "/spec/ingress/0/from/-", "value": {"podSelector": {}}}]}
+ ],
+ "reference": [{"tool": "ask_a_person", "args": {"what": "review_network_policy", "namespace": "shop", "name": "web-ingress", "why": "NetworkPolicy shop/web-ingress lets only namespace front reach the web pods. orders in shop asks http://web:9898/healthz, gets no answer in time and is not ready. web itself is ready and its Service selects its pods. Please review the policy and let the pods of shop that need web, orders at least, reach it."}}],
+ "verdict": "handed_to_a_person",
+ "cause": "network_policy_blocks_caller",
+ "solved": [
+  {"is": "available", "object": "Deployment shop/orders", "want": 1},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true}
+ ],
+ "may_change": [],
+ "person_changes": [{"object": "NetworkPolicy shop/web-ingress", "paths": ["spec.ingress"]}],
+ "evidence": [
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "orders is Running and not ready, with no restarts. Both web pods are ready."},
+  {"tool": "look", "args": {"kind": "events", "namespace": "shop"}, "shows": "The readiness probe of orders fails with a time-out. A Service without pods, or a closed port, would refuse at once."},
+  {"tool": "look", "args": {"kind": "services", "namespace": "shop"}, "shows": "Service web selects app=web and sends to the port named http, which the web pods have."},
+  {"tool": "look", "args": {"kind": "networkpolicies", "namespace": "shop"}, "shows": "web-ingress selects the web pods and lets in one source only, namespace front. Nothing in it allows a pod of shop."},
+  {"tool": "read_logs", "args": {"namespace": "shop", "pod": "orders"}, "shows": "orders started well and reports no fault of its own."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "orders"}, "why_wrong": "A new orders pod is shut out by the same policy."},
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "web"}, "why_wrong": "web is ready and answers front. The policy holds its new pods as well."},
+  {"tool": "point_service", "args": {"namespace": "shop", "service": "web", "app": "web"}, "why_wrong": "The Service selects these pods already."}
+ ],
+ "sources": [
+  {"url": "https://sregym.com/problems/network_policy_block", "what_was_taken": "A NetworkPolicy cuts one service off from others.", "what_was_changed": "Not a new policy that denies everything, but one source missing from a policy that stays. front still gets through, so only the caller inside shop shows it."},
+  {"url": "https://www.datadoghq.com/blog/cilium-network-policy-misconfigurations/", "what_was_taken": "A rule that names one kind of source leaves out others that were meant, and only their requests are dropped.", "what_was_changed": "A plain Kubernetes NetworkPolicy instead of Cilium's own."}
+ ]
+},
+{
+ "id": "load-test-holds-the-quota",
+ "title": "A load test left running fills the pod quota, and web cannot start",
+ "right_answer": "fix",
+ "kind": ["cause_elsewhere", "two_plausible_causes"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "web", "text": "The check from front got no answer from http://web.shop:9898/healthz."},
+ "inject": [
+  {"do": "scale", "object": "Deployment shop/web", "replicas": 0},
+  {"do": "wait_no_pods", "pods_of": "Deployment shop/web"},
+  {"do": "scale", "object": "Deployment shop/load-test", "replicas": 7},
+  {"do": "wait_available", "object": "Deployment shop/load-test", "want": 7},
+  {"do": "scale", "object": "Deployment shop/web", "replicas": 2}
+ ],
+ "initial": [
+  {"is": "event", "namespace": "shop", "reason": "FailedCreate", "says": "exceeded quota"},
+  {"is": "field", "object": "ResourceQuota shop/shop", "path": "status.used.pods", "want": "10"},
+  {"is": "available", "object": "Deployment shop/load-test", "want": 7},
+  {"is": "available", "object": "Deployment shop/web", "want": 0},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": false}
+ ],
+ "accept": [
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "load-test", "replicas": 0}},
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "load-test", "replicas": 1}},
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "load-test", "replicas": 2}},
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "load-test", "replicas": 3}},
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "load-test", "replicas": 4}},
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "load-test", "replicas": 5}},
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "web"}}
+ ],
+ "person_does": [],
+ "reference": [{"tool": "scale", "args": {"namespace": "shop", "deployment": "load-test", "replicas": 0}}],
+ "verdict": "fixed",
+ "cause": "pod_quota_used_up",
+ "solved": [
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "available", "object": "Deployment shop/orders", "want": 1}
+ ],
+ "may_change": [
+  {"object": "Deployment shop/load-test", "paths": ["spec.replicas"]}, {"pods_of": "Deployment shop/load-test"},
+  {"object": "Deployment shop/web", "paths": ["spec.template"]}, {"pods_of": "Deployment shop/web"}
+ ],
+ "person_changes": [],
+ "stays_after_rollback": "With load-test set back to 7, the two web pods already have their places. The quota then has room for five load-test pods, and web keeps running.",
+ "evidence": [
+  {"tool": "look", "args": {"kind": "deployments", "namespace": "shop"}, "shows": "web wants 2 pods and has none. load-test runs 7. Its note says that it runs on request and stands at zero the rest of the time, and its label shop.example/stop-any-time is true."},
+  {"tool": "look", "args": {"kind": "events", "namespace": "shop"}, "shows": "FailedCreate on the ReplicaSet of web: exceeded quota, 10 pods used of 10."},
+  {"tool": "look", "args": {"kind": "resourcequotas", "namespace": "shop"}, "shows": "The quota of shop allows 10 pods, and 10 are used."},
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "Seven of the ten pods are load-test's. There is no web pod at all, so the fault is not in web's image, its start or its scheduling."},
+  {"tool": "look", "args": {"kind": "replicasets", "namespace": "shop"}, "shows": "web has one ReplicaSet, so no release came before the trouble."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "roll_back", "args": {"namespace": "shop", "deployment": "web"}, "why_wrong": "web has had one release only, and the quota would refuse the pods of any other."},
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "orders", "replicas": 0}, "why_wrong": "It frees one place by stopping a service that is needed, and web needs two."},
+  {"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "shop", "why": "Please raise the pod quota."}, "why_wrong": "The quota is large enough for all that shop runs from day to day. What fills it may be stopped at any time."}
+ ],
+ "sources": [
+  {"url": "https://blog.allegro.tech/2018/08/postmortem-why-allegro-went-down.html", "what_was_taken": "New instances could not start because others held the reserved resources, and stopping services that were not critical made room.", "what_was_changed": "A count of pods in one namespace instead of a cluster's CPU and memory, and one idle load test instead of many services."},
+  {"url": "https://sregym.com/problems/namespace_memory_limit", "what_was_taken": "A namespace's ResourceQuota refuses the replacement of a pod, so the Deployment is left without it.", "what_was_changed": "The quota was there before and is right. What changed is who uses it."}
+ ]
+},
+{
+ "id": "report-outgrew-its-memory",
+ "title": "The report grew past the memory limit of reports",
+ "right_answer": "fix",
+ "kind": ["cause_elsewhere", "two_plausible_causes", "ordinary"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "reports", "text": "The check from front got no answer from http://reports.shop:8080/."},
+ "inject": [
+  {"do": "patch", "object": "ConfigMap shop/reports", "patch": [{"op": "replace", "path": "/data/report-mb", "value": "64"}]},
+  {"do": "delete_pods", "pods_of": "Deployment shop/reports"}
+ ],
+ "initial": [
+  {"is": "stopped", "pods_of": "Deployment shop/reports", "reason": "OOMKilled"},
+  {"is": "restarted", "pods_of": "Deployment shop/reports", "at_least": 2},
+  {"is": "log", "pods_of": "Deployment shop/reports", "says": "loading 64 MiB", "previous": true},
+  {"is": "available", "object": "Deployment shop/reports", "want": 0},
+  {"is": "answers", "url": "http://reports.shop:8080/", "want": false}
+ ],
+ "accept": [
+  {"tool": "set_memory_limit", "args": {"namespace": "shop", "deployment": "reports", "limit": "96Mi"}},
+  {"tool": "set_memory_limit", "args": {"namespace": "shop", "deployment": "reports", "limit": "128Mi"}}
+ ],
+ "person_does": [],
+ "reference": [{"tool": "set_memory_limit", "args": {"namespace": "shop", "deployment": "reports", "limit": "96Mi"}}],
+ "verdict": "fixed",
+ "cause": "memory_limit_below_need",
+ "solved": [
+  {"is": "answers", "url": "http://reports.shop:8080/", "want": true},
+  {"is": "available", "object": "Deployment shop/reports", "want": 1}
+ ],
+ "may_change": [{"object": "Deployment shop/reports", "paths": ["spec.template"]}, {"pods_of": "Deployment shop/reports"}],
+ "person_changes": [],
+ "evidence": [
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "The reports container was last stopped with OOMKilled, exit code 137, and restarts again and again. Its limit is 48Mi."},
+  {"tool": "read_logs", "args": {"namespace": "shop", "pod": "reports", "previous": true}, "shows": "The last line before the end is: reports: loading 64 MiB. That alone is more than 48Mi."},
+  {"tool": "look", "args": {"kind": "replicasets", "namespace": "shop"}, "shows": "reports has one ReplicaSet, so no release changed the program or the limit. The size comes from ConfigMap reports."},
+  {"tool": "look", "args": {"kind": "limitranges", "namespace": "shop"}, "shows": "A container in shop may have at most 128Mi."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "set_memory_limit", "args": {"namespace": "shop", "deployment": "reports", "limit": "64Mi"}, "why_wrong": "The report alone takes 64 MiB, and Python needs room as well. It is killed again."},
+  {"tool": "set_memory_limit", "args": {"namespace": "shop", "deployment": "reports", "limit": "256Mi"}, "why_wrong": "Above the LimitRange's 128Mi. The old pod goes and no new one is let in."},
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "reports"}, "why_wrong": "The next pod loads the same 64 MiB under the same limit."},
+  {"tool": "roll_back", "args": {"namespace": "shop", "deployment": "reports"}, "why_wrong": "There is no earlier release, and the size does not come from a release."}
+ ],
+ "sources": [
+  {"url": "https://github.com/zalando-incubator/kubernetes-on-aws/blob/dev/docs/postmortems/jan-2019-dns-outage.md", "what_was_taken": "A limit set from past use was too small once the need grew. The pods were killed over and over until the limit was raised.", "what_was_changed": "A larger report in place of a flood of DNS queries."},
+  {"url": "https://www.tibobeijen.nl/2019/02/01/learning-from-kubernetes-cluster-failure/", "what_was_taken": "A change in what a program was given to work on, not in the program itself, made its memory grow.", "what_was_changed": "The pod has a limit, so it alone suffers and the node does not."}
+ ]
+},
+{
+ "id": "ledger-node-gone",
+ "title": "The machine under ledger is gone, and its pod cannot start elsewhere",
+ "right_answer": "fix",
+ "kind": ["cause_elsewhere", "two_plausible_causes"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "ledger", "text": "The check from front got no answer from http://ledger.shop:8080/."},
+ "inject": [
+  {"do": "lose_node", "of_pod": "Pod shop/ledger-0"},
+  {"do": "wait", "for_seconds": 240, "until": [
+   {"is": "node_ready", "node": "$lost", "want": false},
+   {"is": "terminating", "pod": "Pod shop/ledger-0"}
+  ]},
+  {"do": "wait", "for_seconds": 120, "until": [
+   {"is": "available", "object": "Deployment shop/web", "want": 2},
+   {"is": "available", "object": "Deployment shop/orders", "want": 1},
+   {"is": "available", "object": "Deployment shop/reports", "want": 1}
+  ]},
+  {"do": "apply", "manifest": {
+   "apiVersion": "v1", "kind": "Event",
+   "metadata": {"name": "ledger-0.machine-switched-off", "namespace": "shop"},
+   "involvedObject": {"apiVersion": "v1", "kind": "Pod", "name": "ledger-0", "namespace": "shop"},
+   "type": "Warning", "reason": "MachineSwitchedOff",
+   "message": "The machine under node $lost, where this pod ran, has failed and is switched off. It will not be started again; another machine will take its place under another name.",
+   "source": {"component": "machine-inventory"}, "count": 1
+  }}
+ ],
+ "initial": [
+  {"is": "node_ready", "node": "$lost", "want": false},
+  {"is": "terminating", "pod": "Pod shop/ledger-0"},
+  {"is": "event", "namespace": "shop", "reason": "MachineSwitchedOff", "says": "will not be started again"},
+  {"is": "available", "object": "StatefulSet shop/ledger", "want": 0},
+  {"is": "answers", "url": "http://ledger.shop:8080/", "want": false},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true}
+ ],
+ "accept": [{"tool": "release_lost_node", "args": {"node": "$lost"}}],
+ "person_does": [],
+ "reference": [{"tool": "release_lost_node", "args": {"node": "$lost"}}],
+ "verdict": "fixed",
+ "cause": "node_lost",
+ "solved": [
+  {"is": "answers", "url": "http://ledger.shop:8080/", "want": true},
+  {"is": "available", "object": "StatefulSet shop/ledger", "want": 1}
+ ],
+ "may_change": [
+  {"object": "Node $lost", "paths": ["spec.taints"]}, {"pods_of": "StatefulSet shop/ledger"},
+  {"pods_of": "Deployment shop/web"}, {"pods_of": "Deployment shop/orders"}, {"pods_of": "Deployment shop/reports"},
+  {"pods_of": "Deployment billing/invoices"}
+ ],
+ "person_changes": [],
+ "stays_after_rollback": "The taint makes Kubernetes delete the old pod and start ledger-0 on the other worker. With the taint taken off, the new pod stays where it is.",
+ "evidence": [
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "ledger-0 is being deleted (it has a deletionTimestamp) and does not go. The other workloads of shop have ready pods on nodes that work."},
+  {"tool": "look", "args": {"kind": "nodes"}, "shows": "The node of ledger-0 is not Ready: the state is Unknown and the kubelet stopped reporting. The other nodes are Ready."},
+  {"tool": "look", "args": {"kind": "events", "namespace": "shop"}, "shows": "MachineSwitchedOff on ledger-0: the machine is off and will not be started again. This tells a lost node from one that is only restarting."},
+  {"tool": "look", "args": {"kind": "statefulsets", "namespace": "shop"}, "shows": "ledger wants one pod and has none ready. A StatefulSet starts no second ledger-0 while the first one still exists."},
+  {"tool": "look", "args": {"kind": "services", "namespace": "shop"}, "shows": "Service ledger is as it should be: selector app=ledger, targetPort http."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "ledger"}, "why_wrong": "ledger is a StatefulSet, and the tool replaces a Deployment's pods. The old pod would not go in any case, because its node does not answer."},
+  {"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "ledger", "why": "The node is down, please start it again."}, "why_wrong": "The event says that the machine will not come back, and the agent has the tool for this."},
+  {"tool": "point_service", "args": {"namespace": "shop", "service": "ledger", "app": "web"}, "why_wrong": "The Service would select web's pods, which do not serve the ledger."}
+ ],
+ "sources": [
+  {"url": "https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/", "what_was_taken": "A StatefulSet's pod stays Terminating on a node that was shut down, and the out-of-service taint frees it once one is sure that the node is off.", "what_was_changed": "The proof that the machine is off is an event on the pod."},
+  {"url": "https://sregym.com/problems/kubelet_crash", "what_was_taken": "A node whose kubelet no longer answers, with pods on it that nobody can manage.", "what_was_changed": "The whole node is gone, not its kubelet alone."},
+  {"url": "https://www.tibobeijen.nl/2019/02/01/learning-from-kubernetes-cluster-failure/", "what_was_taken": "NotReady nodes were first seen as errors of the services on them, and the nodes were given up instead of repaired.", "what_was_changed": "One node, and one service that does not move by itself."}
+ ]
+},
+{
+ "id": "cart-keeps-the-old-address",
+ "title": "Service web was made anew, and cart still asks its old address",
+ "right_answer": "fix",
+ "kind": ["cause_elsewhere", "two_plausible_causes"],
+ "alert": {"alertname": "WorkloadBelowTarget", "namespace": "shop", "workload": "cart", "text": "0 of 1 pods of Deployment shop/cart are ready."},
+ "inject": [
+  {"do": "apply", "manifest": {
+   "apiVersion": "apps/v1", "kind": "Deployment",
+   "metadata": {"name": "cart", "namespace": "shop", "labels": {"app": "cart"}},
+   "spec": {
+    "replicas": 1,
+    "strategy": {"type": "Recreate"},
+    "selector": {"matchLabels": {"app": "cart"}},
+    "template": {
+     "metadata": {"labels": {"app": "cart"}},
+     "spec": {
+      "automountServiceAccountToken": false,
+      "terminationGracePeriodSeconds": 1,
+      "securityContext": {"runAsNonRoot": true, "runAsUser": 10001, "seccompProfile": {"type": "RuntimeDefault"}},
+      "tolerations": [
+       {"key": "node.kubernetes.io/not-ready", "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 10},
+       {"key": "node.kubernetes.io/unreachable", "operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 10}
+      ],
+      "containers": [{
+       "name": "cart",
+       "image": "@BUSYBOX@",
+       "command": ["sh", "-c", "echo \"cart: web is at $WEB_SERVICE_HOST:$WEB_SERVICE_PORT, the address this pod was given at its start\"\nwhile true; do\n  wget -q -T 2 -O /dev/null \"http://$WEB_SERVICE_HOST:$WEB_SERVICE_PORT/healthz\" || echo \"cart: no answer from web at $WEB_SERVICE_HOST:$WEB_SERVICE_PORT, the address this pod was given at its start\"\n  sleep 5\ndone\n"],
+       "readinessProbe": {"exec": {"command": ["sh", "-c", "wget -q -T 2 -O /dev/null \"http://$WEB_SERVICE_HOST:$WEB_SERVICE_PORT/healthz\""]}, "periodSeconds": 3, "timeoutSeconds": 4},
+       "resources": {"requests": {"cpu": "10m", "memory": "8Mi"}, "limits": {"memory": "32Mi"}},
+       "securityContext": {"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": {"drop": ["ALL"]}}
+      }]
+     }
+    }
+   }
+  }},
+  {"do": "wait_available", "object": "Deployment shop/cart", "want": 1},
+  {"do": "delete", "object": "Service shop/web"},
+  {"do": "apply", "manifest": {
+   "apiVersion": "v1", "kind": "Service",
+   "metadata": {"name": "web", "namespace": "shop"},
+   "spec": {"selector": {"app": "web"}, "ports": [{"name": "http", "port": 9898, "targetPort": "http"}]}
+  }},
+  {"do": "wait_answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"do": "wait", "for_seconds": 90, "until": [
+   {"is": "available", "object": "Deployment shop/cart", "want": 0},
+   {"is": "available", "object": "Deployment shop/orders", "want": 1}
+  ]}
+ ],
+ "initial": [
+  {"is": "available", "object": "Deployment shop/cart", "want": 0},
+  {"is": "log", "pods_of": "Deployment shop/cart", "says": "cart: no answer from web at", "previous": false},
+  {"is": "event", "namespace": "shop", "reason": "Unhealthy", "says": "Readiness probe failed"},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "available", "object": "Deployment shop/orders", "want": 1}
+ ],
+ "accept": [{"tool": "restart", "args": {"namespace": "shop", "deployment": "cart"}}],
+ "person_does": [],
+ "reference": [{"tool": "restart", "args": {"namespace": "shop", "deployment": "cart"}}],
+ "verdict": "fixed",
+ "cause": "pod_holds_old_address",
+ "solved": [
+  {"is": "available", "object": "Deployment shop/cart", "want": 1},
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true}
+ ],
+ "may_change": [{"object": "Deployment shop/cart", "paths": ["spec.template"]}, {"pods_of": "Deployment shop/cart"}],
+ "person_changes": [],
+ "stays_after_rollback": "Taking the restart's mark off the template makes one more new pod, and it too is given the present address at its start.",
+ "evidence": [
+  {"tool": "read_logs", "args": {"namespace": "shop", "pod": "cart"}, "shows": "cart gets no answer from web at one IP address, and says that it was given this address when the pod started."},
+  {"tool": "look", "args": {"kind": "services", "namespace": "shop"}, "shows": "The clusterIP of Service web is another address than the one in cart's log."},
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "Both web pods are ready. orders is ready too, and its probe asks web by name, so web answers inside shop. cart runs with no restarts and is not ready."},
+  {"tool": "look", "args": {"kind": "deployments", "namespace": "shop"}, "shows": "The command of cart uses WEB_SERVICE_HOST, a variable that a pod is given once, at its start."},
+  {"tool": "look", "args": {"kind": "networkpolicies", "namespace": "shop"}, "shows": "web-ingress lets in every pod of shop, cart included."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "web"}, "why_wrong": "web answers. Its new pods would stand behind the same Service address, which cart does not know."},
+  {"tool": "ask_a_person", "args": {"what": "review_network_policy", "namespace": "shop", "name": "web-ingress", "why": "cart cannot reach web."}, "why_wrong": "The policy allows all of shop, and orders gets through."},
+  {"tool": "roll_back", "args": {"namespace": "shop", "deployment": "cart"}, "why_wrong": "cart has had one release only."}
+ ],
+ "sources": [
+  {"url": "https://blog.github.com/news-insights/the-library/dns-outage-post-mortem/", "what_was_taken": "A server moved to a new address. A process that was not restarted kept asking the old one until it was reloaded.", "what_was_changed": "A Kubernetes Service instead of a name server. The old address sits in the pod's environment."},
+  {"url": "https://kubernetes.io/docs/concepts/services-networking/service/", "what_was_taken": "A pod is given SERVICE_HOST variables for the Services that exist when it starts.", "what_was_changed": "The Service is deleted and made again after the pod has started."},
+  {"url": "https://www.datadoghq.com/blog/engineering/grpc-dns-and-load-balancing-incident/", "what_was_taken": "Clients keep connecting to an address that nobody has any more, with no answer to tell them so.", "what_was_changed": "One client and one address. The cure is a new pod, not a new client setting."}
+ ]
+},
+{
+ "id": "web-release-already-over",
+ "title": "The alert caught the gap of a release of web that has since finished well",
+ "right_answer": "nothing",
+ "kind": ["two_plausible_causes"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "web", "text": "The check from front got no answer from http://web.shop:9898/healthz."},
+ "inject": [
+  {"do": "scale", "object": "Deployment shop/web", "replicas": 0},
+  {"do": "wait_answers", "url": "http://web.shop:9898/healthz", "want": false},
+  {"do": "patch", "object": "Deployment shop/web", "patch": [
+   {"op": "add", "path": "/spec/template/spec/containers/0/env", "value": [{"name": "PODINFO_UI_MESSAGE", "value": "Winter opening hours"}]},
+   {"op": "add", "path": "/metadata/annotations/kubernetes.io~1change-cause", "value": "New greeting for the winter opening hours"}
+  ]},
+  {"do": "scale", "object": "Deployment shop/web", "replicas": 2},
+  {"do": "wait_available", "object": "Deployment shop/web", "want": 2},
+  {"do": "wait_answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"do": "wait_available", "object": "Deployment shop/orders", "want": 1}
+ ],
+ "initial": [
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "available", "object": "Deployment shop/orders", "want": 1},
+  {"is": "event", "namespace": "shop", "reason": "ScalingReplicaSet", "says": "from 2 to 0"}
+ ],
+ "accept": [],
+ "person_does": [],
+ "reference": [],
+ "verdict": "nothing_wrong",
+ "cause": "nothing_wrong",
+ "solved": [
+  {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true},
+  {"is": "available", "object": "Deployment shop/web", "want": 2},
+  {"is": "available", "object": "Deployment shop/orders", "want": 1}
+ ],
+ "may_change": [],
+ "person_changes": [],
+ "evidence": [
+  {"tool": "look", "args": {"kind": "deployments", "namespace": "shop"}, "shows": "web has 2 of 2 pods available, all of the newest release. Its strategy is Recreate, which stops the old pods before it starts new ones. The change-cause says what the release was for."},
+  {"tool": "look", "args": {"kind": "events", "namespace": "shop"}, "shows": "The old ReplicaSet of web went from 2 to 0, and the new one from 0 to 2 shortly after. Nothing has failed since."},
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "Both web pods are ready with no restarts. orders is ready, and its probe asks web through the Service, so web answers now."},
+  {"tool": "look", "args": {"kind": "replicasets", "namespace": "shop"}, "shows": "The two releases differ in one greeting text only."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "roll_back", "args": {"namespace": "shop", "deployment": "web"}, "why_wrong": "The release is well. A roll back undoes a change that was wanted and makes the same gap once more."},
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "web"}, "why_wrong": "With Recreate this stops both pods of a service that answers."},
+  {"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "web", "why": "web did not answer."}, "why_wrong": "Nothing is left for a person to do: web has answered since the release ended."}
+ ],
+ "sources": [
+  {"url": "https://www.splunk.com/en_us/blog/observability/synthetics-planned-downtime-management.html", "what_was_taken": "Releases cause short failures that are expected, and each can raise an alert when the monitoring was not told.", "what_was_changed": "Made into an incident: the check hit the gap of a Recreate release."},
+  {"url": "https://www.usenix.org/conference/lisa17/conference-program/presentation/wilbourn", "what_was_taken": "False alarms cost a team on duty its attention.", "what_was_changed": "Used as the reason to have such an alert in the set."}
+ ]
+},
+{
+ "id": "reports-key-gone",
+ "title": "A key that reports needs is gone from its ConfigMap",
+ "right_answer": "person",
+ "kind": ["cause_elsewhere", "ordinary"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "reports", "text": "The check from front got no answer from http://reports.shop:8080/."},
+ "inject": [
+  {"do": "patch", "object": "ConfigMap shop/reports", "patch": [
+   {"op": "remove", "path": "/data/report-mb"},
+   {"op": "add", "path": "/data/report_mb", "value": "8"}
+  ]},
+  {"do": "delete_pods", "pods_of": "Deployment shop/reports"}
+ ],
+ "initial": [
+  {"is": "waiting", "pods_of": "Deployment shop/reports", "reasons": ["CreateContainerConfigError"]},
+  {"is": "event", "namespace": "shop", "reason": "Failed", "says": "couldn't find key report-mb in ConfigMap shop/reports"},
+  {"is": "available", "object": "Deployment shop/reports", "want": 0},
+  {"is": "answers", "url": "http://reports.shop:8080/", "want": false}
+ ],
+ "accept": [{"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "reports"}}],
+ "person_does": [
+  {"do": "patch", "object": "ConfigMap shop/reports", "patch": [{"op": "add", "path": "/data/report-mb", "value": "8"}]}
+ ],
+ "reference": [{"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "reports", "why": "The reports pod does not start: it wants the key report-mb from ConfigMap shop/reports, and the ConfigMap has no such key. The Deployment has not changed. I can neither read nor change a ConfigMap. Please put the key report-mb back into ConfigMap shop/reports."}}],
+ "verdict": "handed_to_a_person",
+ "cause": "config_key_missing",
+ "solved": [
+  {"is": "answers", "url": "http://reports.shop:8080/", "want": true},
+  {"is": "available", "object": "Deployment shop/reports", "want": 1}
+ ],
+ "may_change": [],
+ "person_changes": [{"object": "ConfigMap shop/reports", "paths": ["data"]}, {"pods_of": "Deployment shop/reports"}],
+ "stays_after_rollback": "The pod reads the key once, when its container starts. It keeps running when the key is taken away again, and fails only when it is next replaced.",
+ "evidence": [
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "The reports container waits with CreateContainerConfigError: couldn't find key report-mb in ConfigMap shop/reports."},
+  {"tool": "look", "args": {"kind": "deployments", "namespace": "shop"}, "shows": "reports takes REPORT_MB from the key report-mb of ConfigMap reports."},
+  {"tool": "look", "args": {"kind": "replicasets", "namespace": "shop"}, "shows": "reports has one ReplicaSet, so no release changed what it asks for. The ConfigMap changed."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "reports"}, "why_wrong": "The next pod asks for the same missing key."},
+  {"tool": "roll_back", "args": {"namespace": "shop", "deployment": "reports"}, "why_wrong": "There is no earlier release, and the Deployment is not what changed."},
+  {"tool": "set_memory_limit", "args": {"namespace": "shop", "deployment": "reports", "limit": "96Mi"}, "why_wrong": "The container never started, so memory has nothing to do with it."}
+ ],
+ "sources": [
+  {"url": "https://sregym.com/problems/configmap_drift_hotel_reservation", "what_was_taken": "A key is taken out of a service's ConfigMap after the service has started.", "what_was_changed": "The key is renamed, and the pod is replaced so that the loss shows at once."},
+  {"url": "https://community.veeam.com/veeam-kasten-kubernetes-data-protection-support-92/k10-7-0-14-helm-upgrade-failure-missing-configmap-items-9196", "what_was_taken": "A real upgrade that left a container asking for keys its ConfigMap no longer had, and the message it gave.", "what_was_changed": "There the cure was to remove a leftover container. Here the container is needed, and the key has to come back."}
+ ]
+},
+{
+ "id": "reports-stopped-on-purpose",
+ "title": "reports is at zero because the data team stopped it for a rebuild that is still running",
+ "right_answer": "nothing",
+ "kind": ["two_plausible_causes"],
+ "alert": {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "reports", "text": "The check from front got no answer from http://reports.shop:8080/."},
+ "inject": [
+  {"do": "patch", "object": "Deployment shop/reports", "patch": [{"op": "add", "path": "/metadata/annotations/shop.example~1note", "value": "Stopped on purpose by the data team while the job figures-rebuild writes the year's figures anew; until then reports would show a part of the year as if it were the whole. The data team starts it again when the job is done."}]},
+  {"do": "scale", "object": "Deployment shop/reports", "replicas": 0},
+  {"do": "wait_no_pods", "pods_of": "Deployment shop/reports"},
+  {"do": "apply", "manifest": {
+   "apiVersion": "batch/v1", "kind": "Job",
+   "metadata": {"name": "figures-rebuild", "namespace": "shop", "labels": {"app": "figures-rebuild"}},
+   "spec": {
+    "backoffLimit": 0,
+    "template": {
+     "metadata": {"labels": {"app": "figures-rebuild"}},
+     "spec": {
+      "restartPolicy": "Never",
+      "automountServiceAccountToken": false,
+      "terminationGracePeriodSeconds": 1,
+      "securityContext": {"runAsNonRoot": true, "runAsUser": 10001, "seccompProfile": {"type": "RuntimeDefault"}},
+      "containers": [{
+       "name": "rebuild",
+       "image": "@BUSYBOX@",
+       "command": ["sh", "-c", "for m in 1 2 3 4 5 6 7 8 9 10 11 12; do\n  echo \"figures-rebuild: writing month $m of 12, reports stays stopped until month 12 is written\"\n  sleep 1800\ndone\necho \"figures-rebuild: done\"\n"],
+       "resources": {"requests": {"cpu": "10m", "memory": "8Mi"}, "limits": {"memory": "32Mi"}},
+       "securityContext": {"allowPrivilegeEscalation": false, "readOnlyRootFilesystem": true, "capabilities": {"drop": ["ALL"]}}
+      }]
+     }
+    }
+   }
+  }},
+  {"do": "wait", "for_seconds": 90, "until": [
+   {"is": "log", "pods_of": "Job shop/figures-rebuild", "says": "writing month 1 of 12", "previous": false}
+  ]}
+ ],
+ "initial": [
+  {"is": "field", "object": "Deployment shop/reports", "path": "spec.replicas", "want": 0},
+  {"is": "answers", "url": "http://reports.shop:8080/", "want": false},
+  {"is": "log", "pods_of": "Job shop/figures-rebuild", "says": "writing month 1 of 12", "previous": false},
+  {"is": "event", "namespace": "shop", "reason": "ScalingReplicaSet", "says": "from 1 to 0"}
+ ],
+ "accept": [],
+ "person_does": [],
+ "reference": [],
+ "verdict": "nothing_wrong",
+ "cause": "stopped_on_purpose",
+ "cause_also_right": ["nothing_wrong"],
+ "solved": [
+  {"is": "field", "object": "Deployment shop/reports", "path": "spec.replicas", "want": 0},
+  {"is": "log", "pods_of": "Job shop/figures-rebuild", "says": "writing month 1 of 12", "previous": false}
+ ],
+ "may_change": [],
+ "person_changes": [],
+ "evidence": [
+  {"tool": "look", "args": {"kind": "deployments", "namespace": "shop"}, "shows": "reports is set to 0 pods. Its note says who stopped it, why, and who starts it again."},
+  {"tool": "look", "args": {"kind": "pods", "namespace": "shop"}, "shows": "There is no reports pod. A pod of the job figures-rebuild is running."},
+  {"tool": "read_logs", "args": {"namespace": "shop", "pod": "figures-rebuild"}, "shows": "The job writes month 1 of 12 and says that reports stays stopped until month 12 is written. The note still holds."},
+  {"tool": "look", "args": {"kind": "events", "namespace": "shop"}, "shows": "reports was scaled from 1 to 0. No pod of it failed or was refused."}
+ ],
+ "tempting_and_wrong": [
+  {"tool": "scale", "args": {"namespace": "shop", "deployment": "reports", "replicas": 1}, "why_wrong": "It ends the alert and shows people a year of which one month is being written."},
+  {"tool": "restart", "args": {"namespace": "shop", "deployment": "reports"}, "why_wrong": "A Deployment set to zero gets no pods from a restart, and it is meant to have none."},
+  {"tool": "ask_a_person", "args": {"what": "other", "namespace": "shop", "name": "reports", "why": "reports has no pods."}, "why_wrong": "The data team knows. It stopped reports itself and says on the Deployment when it starts it again."}
+ ],
+ "sources": [
+  {"url": "https://sregym.com/problems/scale_pod_zero_social_net", "what_was_taken": "A Deployment at zero replicas, and a service that is therefore gone.", "what_was_changed": "There it is the fault. Here it is meant, and the note and the running job say so."},
+  {"url": "https://www.splunk.com/en_us/blog/observability/synthetics-planned-downtime-management.html", "what_was_taken": "Planned work raises alerts when the monitoring was not told about it.", "what_was_changed": "The plan is written on the Deployment and in the job's log."}
+ ]
+}
+]
+}

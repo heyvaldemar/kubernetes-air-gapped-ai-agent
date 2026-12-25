@@ -138,7 +138,7 @@
     "type": "object",
     "properties": {
      "verdict": {"type": "string", "enum": ["fixed", "handed_to_a_person", "nothing_wrong", "not_solved"]},
-     "cause": {"type": "string", "enum": ["bad_image", "bad_release", "quota_used_up", "memory_limit", "service_selector", "node_lost", "vault_sealed", "network_policy", "nothing_wrong", "unknown"]},
+     "cause": {"type": "string", "enum": ["bad_image", "bad_release", "quota_used_up", "memory_limit", "service_selector", "node_lost", "vault_sealed", "network_policy", "cpu_request_too_large", "service_sends_to_wrong_port", "pod_holds_old_address", "config_key_missing", "stopped_on_purpose", "stopped_by_mistake", "cluster_out_of_capacity", "readiness_probe_wrong", "memory_leak", "dns_not_resolving", "service_deleted", "node_cordoned", "nothing_wrong", "unknown"]},
      "note": {"type": "string", "maxLength": 1000}
     },
     "required": ["verdict", "cause", "note"],

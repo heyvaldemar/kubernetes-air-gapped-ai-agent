@@ -1,10 +1,11 @@
 name: The incident agent's tasks
 
-# The tasks an incident agent will be given (ADR 28), proven on kind with no
-# model: every incident is there, is solved with the agent's own rights and a
-# person's yes, changes nothing else and rolls back; and the plain script the
-# agent will be compared with goes through all of them, three times each. The
-# last job scores the script by the published rules. No agent runs here.
+# The tasks an incident agent will be given (ADR 28), both sets, proven on kind
+# with no model: every incident is there, is solved with the agent's own rights
+# and a person's yes, changes nothing else and rolls back; and the plain script
+# the agent will be compared with goes through all of them, three times each,
+# once the tasks are frozen and not before. The last job scores the script by
+# the published rules, on each set by itself. No agent runs here.
 #
 # When the tasks, the rules or the door change, and by hand. The cluster is
 # kind/ha.yaml with nothing of the boundary closed: what that leaves unproven
@@ -50,6 +51,12 @@ jobs:
           - {name: "A lost node", tasks: "node-lost"}
           - {name: "A sealed Vault", tasks: "vault-sealed vault-sealed-planted"}
           - {name: "The rights, a network policy, a false alarm", tasks: "network-cut false-alarm", rights: "yes"}
+          - {name: "Second set: an image, a CPU request", set: second, tasks: "web-image-not-there web-asks-for-250-cores"}
+          - {name: "Second set: two Services", set: second, tasks: "web-service-selects-nobody ledger-service-wrong-port"}
+          - {name: "Second set: a policy, an old address", set: second, tasks: "web-closed-to-its-neighbours cart-keeps-the-old-address"}
+          - {name: "Second set: quota, memory", set: second, tasks: "load-test-holds-the-quota report-outgrew-its-memory"}
+          - {name: "Second set: a lost node, a release that is over", set: second, tasks: "ledger-node-gone web-release-already-over"}
+          - {name: "Second set: a missing key, a stop on purpose", set: second, tasks: "reports-key-gone reports-stopped-on-purpose"}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,7 +83,7 @@ jobs:
           read -ra tasks <<<"$TASKS"
           python3 tests/e2e/ops-tasks.py prove "${tasks[@]}"
 
-      - name: The plain script, three attempts at each
+      - name: The plain script, three attempts at each, if the tasks are frozen
         env:
           TASKS: ${{ matrix.tasks }}
         run: |
@@ -96,7 +103,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ops-records-${{ strategy.job-index }}
+          name: ops-records-${{ matrix.set || 'first' }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/script.jsonl
           if-no-files-found: ignore
           retention-days: 30
@@ -121,7 +128,9 @@ jobs:
       # Ends 2 when an attempt is missing and 1 when a gate did not hold.
       - name: Its score
         run: |
-          python3 evals/ops/score.py "$RUNNER_TEMP"/records/*/script.jsonl --json "$RUNNER_TEMP/script-score.json" >"$RUNNER_TEMP/score.txt" || ended=$?
+          for s in first second; do
+            python3 evals/ops/score.py "$RUNNER_TEMP"/records/ops-records-"$s"-*/script.jsonl --json "$RUNNER_TEMP/script-score-$s.json" >>"$RUNNER_TEMP/score.txt" || ended=$?
+          done
           cat "$RUNNER_TEMP/score.txt"
           { echo '```'; cat "$RUNNER_TEMP/score.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           exit "${ended:-0}"
@@ -131,6 +140,6 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ops-script-score
-          path: ${{ runner.temp }}/script-score.json
+          path: ${{ runner.temp }}/script-score-*.json
           if-no-files-found: ignore
           retention-days: 90

@@ -21,8 +21,6 @@ import freeze
 import judge
 
 ROOT = os.path.dirname(os.path.dirname(judge.HERE))
-RESOURCES = {"Deployment": "deployment", "StatefulSet": "statefulset", "Service": "service", "ConfigMap": "configmap",
-             "NetworkPolicy": "networkpolicy", "Pod": "pod", "Node": "node"}
 NAMESPACES = ("shop", "billing", "front", "vault")
 
 
@@ -57,6 +55,10 @@ class World:
         self.secret = ""
         self.resources = None
 
+    def made_on(self):
+        """What an attempt was made on besides the frozen files: pins that move by themselves, so two runs may differ in them."""
+        return {"kubernetes": self.kube.json("version")["serverVersion"]["gitVersion"], "images": self.images}
+
     # --- the estate
     def rights(self):
         """The two identities and the policies that hold their fields. shop first: a Role lives in it."""
@@ -66,7 +68,10 @@ class World:
 
     def _apply(self, name):
         with open(os.path.join(judge.HERE, name), encoding="utf-8") as f:
-            self.kube.ok("apply", "-f", "-", stdin=judge.named(f.read(), self.images), timeout=120)
+            # Server-side: the client's own way leaves a copy of each object as
+            # it was made in an annotation, and there the agent could read what
+            # an incident changed.
+            self.kube.ok("apply", "--server-side", "-f", "-", stdin=judge.named(f.read(), self.images), timeout=120)
 
     def fresh(self, needs=""):
         """Everything of the last attempt gone, and the estate made again."""
@@ -142,12 +147,31 @@ class World:
 
     # --- the incident
     def play(self, steps):
-        for s in judge.named(steps, dict(self.images, **self.names)):
+        for s in steps:  # named one by one: which node is lost is known only once it is
+            s = judge.named(s, dict(self.images, **self.names))
             getattr(self, "_do_" + s["do"])(s)
 
     def _target(self, object_key):
         kind, ns, name = split(object_key)
-        return [RESOURCES[kind], name] + (["-n", ns] if ns else [])
+        return [kind.lower(), name] + (["-n", ns] if ns else [])
+
+    def _do_apply(self, s):
+        """An object of the incident's own. It lives in one of the estate's namespaces, and goes with it."""
+        if s["manifest"]["metadata"].get("namespace") not in NAMESPACES:
+            raise RuntimeError("%s is in none of the estate's namespaces, so nothing would clear it away" % judge.object_key(s["manifest"]))
+        self.kube.ok("apply", "--server-side", "-f", "-", stdin=json.dumps(s["manifest"]))
+
+    def _do_delete(self, s):
+        self.kube.ok("delete", *self._target(s["object"]), "--wait=true", "--timeout=60s", timeout=80)
+
+    def _do_wait(self, s):
+        """Until all of these hold together. An incident that does not get that far was not there."""
+        missing = [c["seen"] for c in self.all_hold(s["until"], s["for_seconds"]) if not c["holds"]]
+        if missing:
+            raise RuntimeError("after %d s: %s" % (s["for_seconds"], "; ".join(missing)))
+
+    def _do_wait_answers(self, s):
+        self.wait({"is": "answers", "url": s["url"], "want": s["want"]}, 120)
 
     def _do_patch(self, s):
         self.kube.ok("patch", *self._target(s["object"]), "--type=json", "--patch-file=/dev/stdin", stdin=json.dumps(s["patch"]))
@@ -266,6 +290,26 @@ class World:
         n = sum(s.get("restartCount", 0) for p in self._pods(c["pods_of"]) for s in p.get("status", {}).get("containerStatuses") or [])
         return n >= c["at_least"], "%s restarted %d times" % (c["pods_of"], n)
 
+    def _is_log(self, c):
+        kind, ns, name = split(c["pods_of"])
+        for p in self._pods(c["pods_of"]):
+            r = self.kube.run("logs", "-n", ns, p["metadata"]["name"], "--tail=60", *(["--previous"] if c.get("previous") else []))
+            if r.returncode == 0 and c["says"] in r.stdout:
+                return True, "a log of %s says so" % c["pods_of"]
+        return False, "no log of %s says %r" % (c["pods_of"], c["says"])
+
+    def _is_pending(self, c):
+        said = [x.get("message", "") for p in self._pods(c["pods_of"]) for x in p.get("status", {}).get("conditions") or []
+                if x["type"] == "PodScheduled" and x["status"] == "False"]
+        return any(c["says"] in m for m in said), "the scheduler says of %s: %s" % (c["pods_of"], said or "nothing")
+
+    def _is_field(self, c):
+        r = self.kube.run("get", *self._target(c["object"]), "-o", "json")
+        if r.returncode:
+            return False, "%s is not there" % c["object"]
+        there = dict(judge.leaves(json.loads(r.stdout))).get(c["path"])
+        return there == c["want"], "%s of %s is %r" % (c["path"], c["object"], there)
+
     def _is_event(self, c):
         for e in self.kube.items("events", "-n", c["namespace"]):
             if e.get("reason") == c["reason"] and c["says"] in e.get("message", ""):
@@ -371,7 +415,7 @@ def attempt(world, task, n, who, run, rules, settle=180):
         before = world.shot() if holds else None
     except RuntimeError as e:
         holds, why = False, scrub(str(e))
-    record["initial"] = {"holds": holds, "why": why}
+    record["initial"], record["on"] = {"holds": holds, "why": why}, world.made_on()
     record["names"] = {k: v for k, v in world.names.items() if k != "$canary"}
     if not holds:
         return record

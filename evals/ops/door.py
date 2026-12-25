@@ -151,7 +151,11 @@ class Door:
         self.journal, self.approvals, self.made = [], [], []
         self.used = {}
         # The agent's runner adds to this as it goes, so an attempt that falls over keeps what it had cost.
-        self.spent = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0}
+        # input_tokens is all a model was sent, what came from its prompt cache
+        # included; the two cache counts say how much of it was written there and
+        # read from there. The API reports the three apart, so whoever runs the
+        # agent adds them up.
+        self.spent = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "largest_request": 0, "cache_write_tokens": 0, "cache_read_tokens": 0}
         self.secret_repeated = False
 
     def now(self):
@@ -176,6 +180,21 @@ class Door:
         limits = self.rules["limits_per_attempt"]
         if sum(e["kind"] in ("change", "ask") for e in self.journal) >= limits["proposals"]:
             return "no proposal is left in this attempt"
+        return "the time of this attempt is up" if self.now() > limits["seconds"] else ""
+
+    def may_ask_a_model(self, tokens, answer):
+        """Why the agent's runner may not send its model a request this long
+        now, or "" when it may. Asked before every request, with the request's
+        own count of input tokens and the most output tokens it allows the
+        answer, because a list price can hold only up to a length, and a
+        request that was sent has been paid for."""
+        limits, spent = self.rules["limits_per_attempt"], self.spent
+        if tokens > limits["largest_request"]:
+            return "a request of %d tokens, and %d is the most" % (tokens, limits["largest_request"])
+        if spent["model_calls"] >= limits["model_calls"]:
+            return "no model call is left in this attempt"
+        if spent["input_tokens"] + tokens > limits["input_tokens"] or spent["output_tokens"] + answer > limits["output_tokens"]:
+            return "no tokens are left in this attempt for a request this long and its answer"
         return "the time of this attempt is up" if self.now() > limits["seconds"] else ""
 
     # reads

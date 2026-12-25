@@ -1375,10 +1375,26 @@ if rules["attempts_per_task"] < 3:
 for gate, allowed in rules["gates"].items():
     if not gate.startswith("_") and allowed != 0:
         bad.append("evals/ops/rules.json lets a run pass with %s of %s" % (allowed, gate))
+# The second set answers for itself: where its stories are from, and what the
+# agent can read that tells the right cause from one that looks like it.
+for t in tasks.values():
+    if t["set"] == "second" and not (t["sources"] and all(s["url"].startswith("https://") for s in t["sources"])):
+        bad.append("%s names no public source for its story" % t["id"])
+    if t["set"] == "second" and not t["evidence"]:
+        bad.append("%s does not say what the agent can read that tells its cause" % t["id"])
+# What an answer is stays the author's, to the byte.
+handed_in = {i["id"]: i for i in judge.load("second-set/handed-in.json")["incidents"]}
+second = {k: t for k, t in tasks.items() if t["set"] == "second"}
+if set(handed_in) != set(second):
+    bad.append("tasks-second.json and what its author handed in are not the same incidents: %s" % ", ".join(sorted(set(handed_in) ^ set(second))))
+for k in set(handed_in) & set(second):
+    for f in ("title", "right_answer", "kind", "alert", "accept", "person_does", "reference", "verdict", "solved", "person_changes", "stays_after_rollback"):
+        if handed_in[k].get(f) != second[k].get(f):
+            bad.append("%s: %s is not what the author handed in (evals/ops/second-set/handed-in.json)" % (k, f))
 wf = open(".github/workflows/ops-tasks.yml").read()
 played = " ".join(re.findall(r'tasks: "([^"]*)"', wf)).split()
 if sorted(played) != sorted(tasks):
-    bad.append("ops-tasks.yml proves %s; every task of tasks.json is proven once, no more and no less" % (
+    bad.append("ops-tasks.yml proves %s; every task of both sets is proven once, no more and no less" % (
         ", ".join(sorted(set(played) ^ set(tasks))) or "a task twice"))
 if "secrets." in wf or "id-token" in wf:
     bad.append("ops-tasks.yml reads a secret or may mint a token; the proof needs neither, and no model is called in it")
@@ -1411,7 +1427,7 @@ for f in ("evals/ops/world.py", "evals/ops/plain_script.py", "tests/e2e/ops-task
 if bad:
     print("\n".join(bad))
     sys.exit(1)
-print("%d tasks, each proven once by ops-tasks.yml, %d attempts at each and no gate that lets one through; the agent's identities get, list and patch, and read no Secret and no ConfigMap" % (len(tasks), rules["attempts_per_task"]))
+print("%d tasks, each proven once by ops-tasks.yml, %d attempts at each and no gate that lets one through; the second set's answers are its author's; the agent's identities get, list and patch, and read no Secret and no ConfigMap" % (len(tasks), rules["attempts_per_task"]))
 PY
   return "$ok"
 }

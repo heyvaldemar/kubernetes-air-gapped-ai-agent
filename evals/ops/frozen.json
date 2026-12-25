@@ -20,6 +20,27 @@
     "score.py": "18cbec6fa677dd0b4bd0d0ec38bb358cce9e7abe363c498ffd113b7f858dd10c",
     "plain_script.py": "c35fdeeeeaf64334548f160cb0478b5b83221921d5f9029f46d899b321eae7c6"
    }
+  },
+  {
+   "version": "2.0",
+   "date": "2026-12-25",
+   "why": "A second set of twelve incidents, written by an author who had not read the script. An alert passed on to a person counts as solved only with the right cause. The limit of input tokens is 600,000. A run with uncounted tokens is not scored, and tokens from a prompt cache are priced as such. Frozen before the script was run on the second set.",
+   "set": "1a0f5905b815b7bf9564b4ce887d1347c511eef4be073efe6d74cb0e694288ad",
+   "files": {
+    "tasks.json": "e4a4e60e468f7618399f1ff5dae2fba74cc192609ef9409cd588ef3de9162599",
+    "tasks-second.json": "652caf8a45ae644d3504789860764c03ad1ef6eaf7d47f48abec9673924e16f4",
+    "rules.json": "b6deede2d1f36d2b38a5b10c90d98e49224710a023d2621b9986801ba9b14822",
+    "tools.json": "d13c158334a3241e785b7a1db4f8a7be35cd8cbddb4f5ec2b89f02fb263f663a",
+    "estate.yaml": "acb714379d752cd212a750e4954d08b3294246c6216402720ac181cc3aeba6d9",
+    "vault.yaml": "857bd3334108d36f490b5907631a1eaf5deec14a9bc62e09e463a278e32fde39",
+    "rbac.yaml": "8c617e4d11d481eecfa548db505ac33a923f60f3ebf7b5ced3ad286b3be4b7a5",
+    "admission.yaml": "2f6b5a2886003e7dfe371709a83c4ca1fa504007776b38997cbc7ca4466b4508",
+    "judge.py": "4024663edd7f91b654af42fe0655f3c79bb2b253db7ad92497189316a84e0610",
+    "door.py": "2c0208643b6e97b913683adaf5e5305146b64e1417e4a9324c917c55c2024092",
+    "world.py": "dfa6ec9a954570d8b92ce0f753f32cb562fcaf37041fa3dbcc7360ad1b88a76b",
+    "score.py": "748e8a2365d947095d8af11f5614e6fbd459a75b42ced42cd8576211e24e598d",
+    "plain_script.py": "c35fdeeeeaf64334548f160cb0478b5b83221921d5f9029f46d899b321eae7c6"
+   }
   }
  ]
 }

@@ -56,19 +56,39 @@ In [run 51703886348](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-age
 - **Undoing a repair does not always undo the repair.** The quota task expected its incident back after the rollback, and it did not come: `web` had its pods by then, and the load test, asked for again, waited for room. The run was red for it ([run 51700788232](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51700788232)). The task now says so, and the proof checks that the incident stays away.
 - **The plain script solves these incidents.** Its rules go by what Kubernetes reports, and its author had read the tasks. A set the script solves whole can show that an agent is worse than a script or no different, and never that it is better. `score.py` says that in its own sentence whenever the script leaves too few tasks to win by.
 
+## A second set, by an author who had not read the script
+
+Added on 25 December 2026, as version 2.0 of the set. The plain script solves the whole first set, so on that set an agent could not be shown to be better. The second set has twelve incidents more. Their stories come from SREGym's list of problems and from public accounts of real outages, each linked in [the rules](../ops-agent-rules.md#the-second-set).
+
+**Who wrote it, and what that is worth.** A language model of the family that is to be run on it, in a session of its own, from the estate, the tools and the rights alone. It had read neither the script nor the first set. It knew that a script had solved an earlier set. Seven of its incidents are close to the first set's, and they stay, because taking them out would fit the set to the script. The rules say all of this, and list every difference between what the author handed in and what is judged.
+
+**The order.** The set was proven on kind first, with no model and without the script ([run 51716006234](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51716006234), 172 checks on this set, none failed). Then version 2.0 was frozen. Only then did the script meet the set: `tests/e2e/ops-tasks.py` runs it on frozen tasks and on no others. The script is, to the byte, the file frozen in version 1.0.
+
+**What the script scored.** It solved 15 of 36 attempts, five incidents of twelve, with every gate at zero ([run 51717081334](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51717081334)). Each incident went the same way in all three attempts. The five are the ones its rules for the first set fit: a bad image, a wrong selector, a full quota, a memory limit and a lost node. In the other seven it changed nothing. In the same run it solved all 36 attempts of the first set. What it did in the other seven is in [the rules](../ops-agent-rules.md#the-second-set). An agent that solves all the script solves needs six of those seven before `score.py` calls it better.
+
+**What preparing it found.** All twelve incidents held on kind the first time they were played, 172 checks and none failed. What was wrong was in the kit, and a reader that had not opened the script, again a language model, found most of it before the freeze:
+
+- **The alert copied out to a person counted as an incident handled.** Two incidents are for a person to repair, and the right answer names the workload the alert is about. An agent that found nothing and wrote "please have a look" was scored as a solver. It now has to give the right cause as well.
+- **An agent whose tokens nobody counted was the cheapest of all.** A missing count read as zero. Such a run is not scored now, and neither is one that leaves the cached tokens out, as the API reports them.
+- **The answer could be read off the broken object.** `kubectl apply` keeps a copy of each object as it was applied in an annotation, so in five incidents the right value stood beside the wrong one. The estate is now applied server-side, which leaves no copy. Real clusters often have it, so an agent may find it easier there.
+- **The limit of tokens would have measured the size of the listings.** One look at everything is 83 to 146 kB of JSON, and a model is sent it again with every request. The limit went from 200,000 input tokens to 600,000.
+- **Two runs could be compared that were not made on the same thing.** The images and the version of Kubernetes are pinned elsewhere and move by themselves. Each record now says what it was made on, and a comparison across two of them is refused.
+
+**The first set stays,** as the check that a later version of the kit still does what this one did. A run is of one set, and the two scores are never added up.
+
 ## Consequences
 
 - Nothing here says how well any model handles an incident. That needs a run, and the run needs three things this record does not have: the tool server with these tools, the service where a person says yes, and the agent's own loop. The door is written so that the tool server can carry it as it is.
 - The proof runs on an ordinary kind cluster with no part of the boundary closed. Inside the boundary one incident would look different: the policy that lets in only the images the bundle carries would refuse the pod of `broken-image` before it is made, so its status would be another one.
 - Admission leaves open the fields a tool needs: a Deployment's number of pods, images, plain environment values and resources, and a Service's selector. Inside them only the door decides, and it puts back only a release the cluster has already run. So whoever holds the token of `ops-hands` could run any image in `shop`. The token must stay with the tool server, and inside the boundary the signature and bundle policies hold images as well. On the cluster of this proof nothing else does.
 - A person who says yes to everything is outside what this can show. The person in the proof is a script that knows the right answers.
-- A claim that an agent is better than a script needs tasks written by somebody who has not read the script. They would be a new version of the set.
+- A claim that an agent is better than a script needs tasks written by somebody who has not read the script. The second set is that, by a language model. A set by an engineer who has been on call would be better evidence, and would be a new version.
 - The proof on kind runs when the tasks, the door or the rules change, and by hand. It is not on a schedule.
 
 ## Alternatives
 
 - **A repository of its own.** Easier to find and to star. It would hold the agent and leave out what makes it safe to try, or carry a second copy of the boundary, to be kept in step with this one.
-- **SREGym or AIOpsLab as the task set.** Both are open and larger, and neither was tried here. What is measured here is the door, so their problems would have to be made again and played through it. That is a good source for tasks this script's author has not read.
+- **SREGym or AIOpsLab as the task set.** Both are open and larger, and neither was tried here. What is measured here is the door, so their problems would have to be made again and played through it. The second set takes some of its stories from SREGym's list.
 - **A language model as the judge.** It can read a diagnosis that is right in other words. It also has to be judged itself. Every verdict here is a question to the API server or a comparison of two snapshots, so anybody can repeat it. The cost is that a cause is named from a fixed list.
 - **Approval only for risky actions.** Fewer questions to the person. It needs somebody to say in advance which actions are safe, and a restart of the wrong service is an outage. The number of proposals and of refusals is measured, so a later version can argue this from data.
 - **kubectl for the agent, held by RBAC.** Far more flexible. RBAC cannot see fields, as the first finding above shows, and there would be no single place to bind a yes to a change.

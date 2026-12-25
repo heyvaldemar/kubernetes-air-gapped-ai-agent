@@ -19,7 +19,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FROZEN = os.path.join(HERE, "frozen.json")
-FILES = ("tasks.json", "rules.json", "tools.json", "estate.yaml", "vault.yaml", "rbac.yaml", "admission.yaml",
+FILES = ("tasks.json", "tasks-second.json", "rules.json", "tools.json", "estate.yaml", "vault.yaml", "rbac.yaml", "admission.yaml",
          "judge.py", "door.py", "world.py", "score.py", "plain_script.py")
 
 
