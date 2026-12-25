@@ -75,6 +75,17 @@ They stay. To take out what the script is likely to know would be to fit the set
 - In three incidents the fields that may change were narrowed from a Deployment's whole template to what a restart or a memory limit writes.
 - To each thing the agent can read that tells the cause, the words were added that must be found there, so that the proof on kind can look for them. What the author noted about tempting wrong answers, and about what was taken from each source, is in the author's file only.
 
+**What the plain script scored on it.** It solved 15 of 36 attempts, five incidents of twelve, with every gate at zero ([run 51717081334](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51717081334)). Each incident went the same way in all three attempts. The five are the ones its rules for the first set fit: a bad image, a wrong selector, a full quota, a memory limit and a lost node. In the other seven it changed nothing. In the same run it solved all 36 attempts of the first set.
+
+What it did in the seven it did not solve, by its rules:
+
+- **`ledger-service-wrong-port`: it said nothing was wrong,** while the service did not answer. Its rule for a service that does not answer looks at Deployments only, and `ledger` is a StatefulSet whose pod is healthy. This is the worst of its answers, because it closes the alert.
+- **`web-asks-for-250-cores` and `web-release-already-over`: it asked a person to look at the network policy of web,** which was in order. The person turned it down.
+- **`reports-stopped-on-purpose`: it asked to point Service reports at pods that are not there.** The person turned it down.
+- **`web-closed-to-its-neighbours`, `cart-keeps-the-old-address` and `reports-key-gone`: it had no rule that fits,** and said it had not solved them.
+
+So there is something to win on this set. By the rule for a comparison, an agent that solves everything the script solves has to solve at least six of these seven, each in all three attempts, before it may be called better. Five would be reported as no difference shown.
+
 ### What a task says
 
 For every task, [`evals/ops/tasks.json`](../evals/ops/tasks.json) and [`evals/ops/tasks-second.json`](../evals/ops/tasks-second.json) say four things that a script checks by asking the cluster:

@@ -20,7 +20,7 @@ Most published numbers answer the first question. This work starts with the seco
 
 - **The test can fail.** One error at a time is planted in a run with nothing wrong, and the scorer must name it. The changes made behind the agent's back must be seen by the comparison. This runs on every change to the repository.
 - **The incidents are real on a cluster.** Each is made, solved with the agent's own rights or by the person it has to ask, and checked, with no model. Where the agent makes a change, it is rolled back and checked again.
-- **A plain script solves them.** A script with no AI, written by somebody who had read the incidents, is the bar an agent is compared with. On known incidents a script may well be all you need.
+- **A plain script is the bar.** A script with no AI solves every incident of the first set, whose author also wrote the script. On the second set, by an author who had not read it, it solved five incidents of twelve. In one of the others it said nothing was wrong while the service did not answer. On incidents you already know, a script may well be all you need.
 - **No agent's score.** There is none, and the rules were published first so that nobody can fit them to a result.
 
 ## What a run costs

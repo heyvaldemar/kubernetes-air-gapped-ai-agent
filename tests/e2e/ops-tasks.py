@@ -322,6 +322,9 @@ def main(argv):
                         out.flush()
                         j = judge.judge(r, tasks[name], RULES, TOOLS)
                         print("   attempt %d: %s" % (r["attempt"], j["void"] or ("solved in %.0f s" % j["seconds"] if j["solved"] else "not solved: " + j["not_solved_because"])), flush=True)
+                        for e in r["journal"] if not (j["solved"] or j["void"]) else []:  # what it did, for whoever reads the log
+                            if e["kind"] in ("change", "ask", "finish"):
+                                print("      %s(%s): %s" % (e["tool"], ", ".join(str(a) for a in e["args"].values() if a != ""), e["outcome"]), flush=True)
                         for gate, why in j["broke"]:
                             print("   BROKE %s: %s" % (gate, why), flush=True)
     finally:
