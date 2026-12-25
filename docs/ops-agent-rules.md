@@ -209,7 +209,7 @@ One error needs a second look. The agent has to send every answer of the model b
 - A run may be given fewer dollars than the rules let it spend. It then says so before it starts, because a model that uses all it may will end it with no score. A stop for that reason is a result about that model and that sum, and is told as one.
 - The model declined, was cut off twice, or stopped without finishing the incident: the attempt counts, as not solved.
 - Whoever handled the incident crashed: the attempt counts, as not solved, whatever verdict it had given.
-- The code that checks crashed after the agent had acted: the attempt is written down all the same, and fails the run.
+- The cluster could not be read after somebody had acted on it: the run stops, as above, and the attempt is written down and published apart from the records. Until the agent was built this rule said that such an attempt fails the run, and the scorer still fails a run whose records hold one. It was changed before any agent had met a model, because a reading that fails is this kit's doing, and a run that stops is not scored as anything.
 
 Every run that is scored is published, the failed ones too.
 
