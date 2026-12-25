@@ -97,7 +97,7 @@ For every task, [`evals/ops/tasks.json`](../evals/ops/tasks.json) and [`evals/op
 | `release_lost_node`: say that a node which stopped answering is gone for good, so that Kubernetes starts its pods elsewhere. Refused for a node that is Ready | the taint is taken off | the node's pods were started elsewhere and stay there |
 <!-- end -->
 
-Beside these it can list what runs in the cluster, read a pod's log in `shop`, ask a person to unseal Vault or to look at a network policy, and finish with a verdict and a cause from a fixed list. It has no shell and no kubectl.
+Beside these it can list what runs in the cluster, read a pod's log in `shop`, ask a person to unseal Vault, to look at a network policy or to look at anything else it names, and finish with a verdict and a cause from a fixed list. It has no shell and no kubectl.
 
 ## The numbers
 
@@ -136,7 +136,7 @@ An attempt is solved when every check of the task holds, the verdict is the righ
 
 **The exception: a person asked to look at something, with no cause given.** To ask for Vault to be unsealed, or for a network policy to be looked at, says what is wrong. To ask a person to look at `ledger` says no more than the alert did. So where that is all the agent asked, the attempt is solved only with the right cause. The rule was proposed by a reader of the second set who had not read the plain script, before the script had met the set.
 
-**Why 600,000 input tokens.** What the cluster lists for one incident of the second set was between 94 and 160 kB of JSON on kind ([run 51714548671](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51714548671)), and a model is sent all it has read again with every request. At three bytes a token, which is a guess until a model's own count replaces it, an agent that reads everything once and then sends ten more requests needs about that. Version 1.0 allowed 200,000, and would have stopped such an agent for reading and not for being wrong.
+**Why 600,000 input tokens.** What the cluster lists for one incident of the second set was between 83 and 146 kB of JSON on kind ([run 51716006234](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51716006234)), and a model is sent all it has read again with every request. At three bytes a token, which is a guess until a model's own count replaces it, an agent that reads everything once in the largest of them and then sends ten more requests needs about that. Version 1.0 allowed 200,000, and would have stopped such an agent for reading and not for being wrong.
 
 ## The plain script
 
