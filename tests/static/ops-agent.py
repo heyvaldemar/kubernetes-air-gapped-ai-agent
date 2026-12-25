@@ -948,6 +948,8 @@ for api, how_it_counts in ((StandIn, "counts"), (Apart, "does not count")):
     p = Played([LOG], [LOG], [LOG], [says_no], [ask], [says_no], [LOG], [finish()], server=server, length=two_a_token, api=api)
     sizes = [sum(len(t) for i, t in results(b) if what_is(b, i) == "read_logs" and t != "(left out)") for b in p.model.read]
     case("what a person says to changes brings no old reading back" + about, p.error is None and max(sizes[3:]) == 70000 and p.spent["largest_request"] < FROM, (p, sizes))
+    p = Played([LOG], [LOG], [LOG, says_no], [finish()], server=server, length=two_a_token, api=api)
+    case("a long reading that a person's no came after is read all the same" + about, p.error is None and [len(t) for _, t in results(p.model.read[-1])][-2] == 70000 and "(left out)" in [t for _, t in results(p.model.read[-1])], p)
 p = long_logs([LOG] * 4, [LOG], [finish()])
 case("nothing is left out before the conversation is long", p.error is None and p.model.read == p.model.requests and p.runner.transcript[0]["calls"][-1]["whole"] <= FROM, (p, p.runner.transcript[0]["calls"]))
 p = long_logs([LOG] * 5, [says("I wait.")], [finish()])
