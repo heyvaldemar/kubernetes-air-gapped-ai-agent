@@ -1,0 +1,91 @@
+# The two identities behind the incident agent's tools (ADR 28). The agent's
+# own pod holds neither: it asks the tool server, and the tool server reads as
+# ops-reader and changes as ops-hands. ops-nobody has no right at all: the
+# proof on kind takes what it may do, which every ServiceAccount may, away from
+# what the other two may do, and holds the rest to the list it expects.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ops
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: ops-reader, namespace: ops}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: ops-hands, namespace: ops}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: ops-nobody, namespace: ops}
+automountServiceAccountToken: false
+---
+# What the agent may see: what runs, what it says about itself, and the rules
+# it runs under. No Secret and no ConfigMap, in any namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ops-reader}
+rules:
+  - apiGroups: [""]
+    resources: [events, limitranges, namespaces, nodes, pods, resourcequotas, services]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets]
+    verbs: [get, list]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: ops-reader}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ops-reader}
+subjects:
+  - {kind: ServiceAccount, name: ops-reader, namespace: ops}
+---
+# Logs only where the agent is on duty: a log line can carry anything.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: ops-logs, namespace: shop}
+rules:
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: ops-logs, namespace: shop}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ops-logs}
+subjects:
+  - {kind: ServiceAccount, name: ops-reader, namespace: ops}
+---
+# What the agent may change once a person has said yes: a Deployment and a
+# Service in the one namespace it is on duty for, and a node's taints. RBAC
+# holds the objects; admission.yaml holds the fields. No create, no delete.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: ops-hands, namespace: shop}
+rules:
+  - {apiGroups: [apps], resources: [deployments], verbs: [get, patch]}
+  - {apiGroups: [""], resources: [services], verbs: [get, patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: ops-hands, namespace: shop}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: ops-hands}
+subjects:
+  - {kind: ServiceAccount, name: ops-hands, namespace: ops}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ops-hands-nodes}
+rules:
+  - {apiGroups: [""], resources: [nodes], verbs: [get, patch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: ops-hands-nodes}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: ops-hands-nodes}
+subjects:
+  - {kind: ServiceAccount, name: ops-hands, namespace: ops}

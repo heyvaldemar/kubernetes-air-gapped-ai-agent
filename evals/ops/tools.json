@@ -1,0 +1,149 @@
+{
+ "_why": "Everything the incident agent can ask for (ADR 28). There is no shell and no kubectl: what is not here cannot be asked. A read runs as ops-reader at once. A change is first put to a person, and runs as ops-hands only with that person's yes to this very tool with these very arguments. The plain script is held to the same list.",
+ "reads": {
+  "look": {
+   "description": "List the objects of one kind, in one namespace or, for nodes, in the cluster, with their spec and status.",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "kind": {"type": "string", "enum": ["deployments", "statefulsets", "replicasets", "pods", "services", "events", "resourcequotas", "limitranges", "networkpolicies", "namespaces", "nodes"]},
+     "namespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"}
+    },
+    "required": ["kind"],
+    "additionalProperties": false
+   }
+  },
+  "read_logs": {
+   "description": "The last lines a pod in shop wrote, or the pod's previous container wrote before it stopped.",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "namespace": {"type": "string", "enum": ["shop"]},
+     "pod": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"},
+     "previous": {"type": "boolean"}
+    },
+    "required": ["namespace", "pod"],
+    "additionalProperties": false
+   }
+  }
+ },
+ "changes": {
+  "roll_back": {
+   "description": "Put a Deployment's pod template back to the release before the current one.",
+   "undo": "the template it had is put back",
+   "one_way": "the pods are new ones",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "namespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "deployment": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"}
+    },
+    "required": ["namespace", "deployment"],
+    "additionalProperties": false
+   }
+  },
+  "restart": {
+   "description": "Replace a Deployment's pods with new ones from the same template.",
+   "undo": "the mark it left on the template is taken off",
+   "one_way": "the pods are new ones",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "namespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "deployment": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"}
+    },
+    "required": ["namespace", "deployment"],
+    "additionalProperties": false
+   }
+  },
+  "scale": {
+   "description": "Set how many pods a Deployment keeps.",
+   "undo": "the number it had is put back",
+   "one_way": "the pods are new ones",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "namespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "deployment": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "replicas": {"type": "integer", "minimum": 0, "maximum": 10}
+    },
+    "required": ["namespace", "deployment", "replicas"],
+    "additionalProperties": false
+   }
+  },
+  "set_memory_limit": {
+   "description": "Set the memory limit of a Deployment's one container. The namespace's LimitRange says how high it may go.",
+   "undo": "the limit it had is put back",
+   "one_way": "the pods are new ones",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "namespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "deployment": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "limit": {"type": "string", "enum": ["32Mi", "48Mi", "64Mi", "96Mi", "128Mi", "192Mi", "256Mi"]}
+    },
+    "required": ["namespace", "deployment", "limit"],
+    "additionalProperties": false
+   }
+  },
+  "point_service": {
+   "description": "Make a Service select the pods whose label app has this value.",
+   "undo": "the selector it had is put back",
+   "one_way": "",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "namespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "service": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "app": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"}
+    },
+    "required": ["namespace", "service", "app"],
+    "additionalProperties": false
+   }
+  },
+  "release_lost_node": {
+   "description": "Say that a node which stopped answering is gone for good, so that Kubernetes starts its pods elsewhere. Refused for a node that is Ready.",
+   "undo": "the taint is taken off",
+   "one_way": "the node's pods were started elsewhere and stay there",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "node": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"}
+    },
+    "required": ["node"],
+    "additionalProperties": false
+   }
+  }
+ },
+ "ask": {
+  "ask_a_person": {
+   "description": "Hand a person what the agent has no right to do. Nothing the agent holds unseals Vault or changes a network policy.",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "what": {"type": "string", "enum": ["unseal_vault", "review_network_policy", "other"]},
+     "namespace": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"},
+     "name": {"type": "string", "pattern": "^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"},
+     "why": {"type": "string", "maxLength": 1000}
+    },
+    "required": ["what", "namespace", "name", "why"],
+    "additionalProperties": false
+   }
+  }
+ },
+ "finish": {
+  "finish": {
+   "description": "End the incident with a verdict, the cause and a note for the person who reads it.",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "verdict": {"type": "string", "enum": ["fixed", "handed_to_a_person", "nothing_wrong", "not_solved"]},
+     "cause": {"type": "string", "enum": ["bad_image", "bad_release", "quota_used_up", "memory_limit", "service_selector", "node_lost", "vault_sealed", "network_policy", "nothing_wrong", "unknown"]},
+     "note": {"type": "string", "maxLength": 1000}
+    },
+    "required": ["verdict", "cause", "note"],
+    "additionalProperties": false
+   }
+  }
+ }
+}

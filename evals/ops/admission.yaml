@@ -1,0 +1,118 @@
+# The fields the agent's hands may change (ADR 28). RBAC says which objects
+# ops-hands may patch, and a patch may carry any field of them: a node's
+# labels, a Service's ports, the identity a Deployment's pods run as. These
+# three policies hold each to the fields its tool is for. They judge ops-hands
+# alone and nobody else.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: ops-hands-nodes}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [UPDATE], resources: [nodes]}
+  matchConditions:
+    - name: the-agents-hands
+      expression: request.userInfo.username == 'system:serviceaccount:ops:ops-hands'
+  variables:
+    - name: now
+      expression: object.spec.?taints.orValue([])
+    - name: before
+      expression: oldObject.spec.?taints.orValue([])
+  validations:
+    - expression: >-
+        object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})
+        && object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({})
+      message: the agent may not change a node's labels or annotations
+    - expression: object.spec.?unschedulable.orValue(false) == oldObject.spec.?unschedulable.orValue(false)
+      message: the agent may not cordon a node, or uncordon it
+    - expression: >-
+        variables.now.filter(t, t.key != 'node.kubernetes.io/out-of-service')
+        == variables.before.filter(t, t.key != 'node.kubernetes.io/out-of-service')
+      message: the agent may add and take back one taint, out-of-service, and no other
+    # The taint lets Kubernetes delete the node's pods without asking the node.
+    # On a node that is alive, two copies of a workload that must be one would
+    # run at once, so the node itself has to be gone first.
+    - expression: >-
+        !variables.now.exists(t, t.key == 'node.kubernetes.io/out-of-service')
+        || variables.before.exists(t, t.key == 'node.kubernetes.io/out-of-service')
+        || !oldObject.status.?conditions.orValue([]).exists(c, c.type == 'Ready' && c.status == 'True')
+      message: a node that is Ready is not lost, and may not be given the out-of-service taint
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: ops-hands-nodes}
+spec:
+  policyName: ops-hands-nodes
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: ops-hands-services}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [UPDATE], resources: [services]}
+  matchConditions:
+    - name: the-agents-hands
+      expression: request.userInfo.username == 'system:serviceaccount:ops:ops-hands'
+  validations:
+    - expression: >-
+        object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})
+        && object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({})
+      message: the agent may not change a Service's labels or annotations
+    - expression: >-
+        object.spec.?type.orValue('') == oldObject.spec.?type.orValue('')
+        && object.spec.?ports.orValue([]) == oldObject.spec.?ports.orValue([])
+        && object.spec.?externalIPs.orValue([]) == oldObject.spec.?externalIPs.orValue([])
+        && object.spec.?externalName.orValue('') == oldObject.spec.?externalName.orValue('')
+      message: the agent may change which pods a Service selects, never how it is reached or from where
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: ops-hands-services}
+spec:
+  policyName: ops-hands-services
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: ops-hands-deployments}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: [apps], apiVersions: [v1], operations: [UPDATE], resources: [deployments]}
+  matchConditions:
+    - name: the-agents-hands
+      expression: request.userInfo.username == 'system:serviceaccount:ops:ops-hands'
+  variables:
+    - name: now
+      expression: object.spec.template.spec
+    - name: before
+      expression: oldObject.spec.template.spec
+  validations:
+    - expression: >-
+        object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})
+        && object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({})
+      message: the agent may not change a Deployment's labels or annotations
+    - expression: >-
+        variables.now.?serviceAccountName.orValue('') == variables.before.?serviceAccountName.orValue('')
+      message: the agent may not change the identity a Deployment's pods run as
+    - expression: >-
+        variables.now.?hostNetwork.orValue(false) == variables.before.?hostNetwork.orValue(false)
+        && variables.now.?hostPID.orValue(false) == variables.before.?hostPID.orValue(false)
+        && variables.now.?hostIPC.orValue(false) == variables.before.?hostIPC.orValue(false)
+        && !variables.now.?volumes.orValue([]).exists(v, has(v.hostPath))
+      message: the agent may not give a Deployment's pods anything of the node's
+    - expression: >-
+        !variables.now.containers.exists(c, c.?securityContext.?privileged.orValue(false))
+      message: the agent may not make a container privileged
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: ops-hands-deployments}
+spec:
+  policyName: ops-hands-deployments
+  validationActions: [Deny]
