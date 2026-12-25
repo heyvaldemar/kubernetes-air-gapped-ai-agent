@@ -1,0 +1,18 @@
+{
+ "_why": "How the incident agent is run, frozen with its prompt and its loop (evals/ops/agent/frozen.json, version 1.1). None of these is a limit of an attempt: those are in evals/ops/rules.json.",
+ "effort": "medium",
+ "max_tokens": [4000, 8000],
+ "_max_tokens": "The room for one answer, thinking included, and the room when the first was cut off.",
+ "reminders": 2,
+ "_reminders": "How often a model that writes without calling a tool is told that the incident is still open.",
+ "longest_answer": 90000,
+ "_longest_answer": "Characters one answer of a tool holds. When a list is longer, the answer says how many objects it leaves out. The longest list of the first set is the events of quota-used-up, up to 73 kB on kind.",
+ "old_readings": {"from": 80000, "stay": 90000, "of": ["look", "read_logs"]},
+ "_old_readings": "A conversation longer than from, in tokens, is read without its oldest readings. The newest stay, up to stay characters of them, which is one longest answer or about 47,000 tokens, and always those the model has yet to read. No attempt of version 1.0 on the first set was longer than from before its first change, and every one that ran into the limit of 100,000 tokens did so after it.",
+ "person_waits": 120,
+ "_person_waits": "Seconds the tool server waits for a person before no answer is a no, and for their hands to be done before the run is stopped.",
+ "count_margin": [1.01, 100],
+ "_count_margin": "A request is taken to be this many times the API's count of it, and this many tokens more: the count is an estimate.",
+ "waits": [2, 5, 15, 30],
+ "_waits": "Seconds before a request the API was too busy for is sent again, and how many times."
+}

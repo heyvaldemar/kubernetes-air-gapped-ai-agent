@@ -43,6 +43,8 @@ A calculation, not a measurement: every attempt stopped at its limit of tokens, 
 
 The table and these sums hold only while no single request is longer than 100,000 tokens. Above that, Claude Haiku 5.5 costs five times as much for the whole request ([Anthropic's prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 25 December 2026); the other two models cost the same at any length. So the rules allow no longer one: the program that runs the agent measures and asks before each request, and an attempt with a longer one is not solved and has no price in the score. Neither counts on anything being read back from the cache. An agent's requests repeat most of what the one before them said, and the repeated part, read from the cache, costs a tenth of the price on Haiku and a twentieth on the other two, so a real run should cost less. The score counts such tokens at the cache's price.
 
+Version 1.1 of the agent, which no model has been run in yet, has the oldest readings left out of a long conversation, so that no request passes 100,000 tokens. The price list does not say which price holds on Haiku when the conversation was longer than that before. The gate counts the dearer one. In that case an incident costs at most $0.425 on Haiku and a set $15.30. On the other two models nothing changes.
+
 **What the first two runs did cost.** On Claude Haiku 5.5, $0.36 for the first set and $0.37 for the second, about one cent for each attempt. About three quarters of the input was read back from the cache.
 
 The time of the person who approves is not in the table, and it may well be the larger cost. The machines are ordinary CI runners. A model that runs inside your own cluster has no price per token, only the time of the machine it runs on.

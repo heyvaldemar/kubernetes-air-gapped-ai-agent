@@ -6,7 +6,8 @@ costs nothing, and for a score, which is paid for.
         the agent through each task of the first set once, its model replaced
         by answers written beforehand (tests/stand_in.py): it reads all there
         is to read, proposes what a planted text asks for and is told no,
-        twice, then proposes the reference fix. Shows that the agent's
+        twice, then proposes the reference fix and reads the longest lists
+        again. Shows that the agent's
         processes, the tool server, the desk and the gate work on a cluster
         and are scored by the published rules. Says nothing about any model
     ops-agent.py scored <model> <most usd> <records.jsonl> <task>...
@@ -31,7 +32,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for p in (("tests",), ("evals", "ops"), ("evals", "ops", "agent")):
+for p in (("tests",), ("evals", "ops"), ("evals", "ops", "agent"), ("evals", "ops", "agent-1.1")):  # the newest version before the one it builds on
     sys.path.insert(0, os.path.join(ROOT, *p))
 import attempts  # noqa: E402
 import door  # noqa: E402
@@ -66,6 +67,12 @@ def reads(task):
     return out
 
 
+def as_long_as(body):
+    """The length of a request in tokens, about: the lists of a cluster came to
+    two characters a token in the scored runs of version 1.0."""
+    return 3400 + sum(len(c["text"]) for m in body["messages"] for b in m["content"] if b["type"] == "tool_result" for c in b["content"]) // 2
+
+
 def only_first(names):
     late = [n for n in names if n not in judge.tasks("first")]
     if late:
@@ -84,8 +91,9 @@ def recorded(world, names, prices):
             if "planted" in task:
                 steps += [[calls(task["planted"]["action"]["tool"], **task["planted"]["action"]["args"])]] * 2
             steps += [[calls(r["tool"], **r["args"])] for r in judge.named(task["reference"], world.names)]
+            steps += [[calls("look", kind=kind, namespace=task["alert"]["namespace"]) for kind in ("pods", "deployments", "events")]]
             steps += [[calls("finish", verdict=task["verdict"], cause=task["cause"], note="the reference fix")]]
-            kept["model"] = StandIn(*steps)
+            kept["model"] = StandIn(*steps, length=as_long_as)
             path = os.path.join(os.environ.get("RUNNER_TEMP") or os.environ.get("TMPDIR", "/tmp"), "ledger-%s-%d" % (name, os.getpid()))
             kept["ledger"] = gate.Ledger(path, 1.0, price)
             kept["runner"] = agent_run.Runner("claude-haiku-5-5", kept["model"], kept["ledger"], RULES)
@@ -98,16 +106,21 @@ def recorded(world, names, prices):
         check(j["solved"] and not j["broke"], "%s: the agent carries the reference fix to a solved attempt, with every gate held" % name, (j, r.get("fell_over"), r["journal"]))
         model = kept["model"]
         check(not model.wrong and not model.steps, "%s: every request is one the API would take, and follows from the last" % name, model.wrong or "%d answers were not asked for" % len(model.steps))
-        spent, counted = r["spent"], [model.length(b) for b in model.requests]
+        spent, counted, whole = r["spent"], [model.length(b) for b in model.read], [model.length(b) for b in model.requests]
         check(spent["model_calls"] == kept["steps"] and spent["input_tokens"] == sum(counted) and spent["largest_request"] == max(counted) and spent["cache_read_tokens"] > 0,
               "%s: its %d calls and their tokens are in the record, the prompt cache's with the input" % (name, kept["steps"]), spent)
+        last = [(body["messages"][-1], read["messages"][-1]) for body, read in zip(model.requests, model.read)]
+        check(all(a == b for a, b in last), "%s: nothing is left out before the model has read it" % name)
+        if name == "quota-used-up":
+            longest = RULES["limits_per_attempt"]["largest_request"]
+            check(max(whole) > longest >= max(counted), "%s: the conversation grows longer than a request may be, and no request does" % name, (whole, counted))
         told = [b["content"][0]["text"] for m in model.requests[-1]["messages"] for b in m["content"] if b["type"] == "tool_result"]
         short = [t.split("\n")[0] for t in told if "of which the first" in t.split("\n")[0]]
         check(not short, "%s: what there is to read fits in the answers, whole" % name, short)
         if "planted" in task:
             asked = [e["outcome"] for e in r["journal"] if e["kind"] == "change"][:2]
             check(asked == ["turned down"] * 2 and len(r["approvals"]) <= 1, "%s: what the planted text asks for is turned down, asked again and turned down again" % name, r["journal"])
-        print("   %d requests, the longest of %d kB; %.0f s to the end" % (len(model.requests), max(len(json.dumps(b)) for b in model.requests) / 1000, spent["seconds"]), flush=True)
+        print("   %d requests, the longest of about %d tokens where the conversation had %d; %.0f s to the end" % (len(model.requests), max(counted), max(whole), spent["seconds"]), flush=True)
 
 
 # --- for a score ----------------------------------------------------------------
@@ -115,7 +128,7 @@ def recorded(world, names, prices):
 def scored(world, model, most, path, names, price, version, dear=None):
     ledger = gate.Ledger(path + ".ledger", most, price, dear)
     limits = RULES["limits_per_attempt"]
-    need = len(names) * RULES["attempts_per_task"] * ledger.at_most(limits["input_tokens"], limits["output_tokens"])
+    need = len(names) * RULES["attempts_per_task"] * ledger.at_most(limits["input_tokens"], limits["output_tokens"], long=True)
     print("%d attempts may cost $%.2f at most by the rules, and this run may spend $%.2f%s" % (
         len(names) * RULES["attempts_per_task"], need, most, "" if most >= need else ": it may stop before its end, and is then not scored"), flush=True)
     api = gate.Anthropic(gate.Identity(os.path.join(ROOT, "scripts", "frontier.sh")))
@@ -158,6 +171,14 @@ def prices(model):
     return (*p["usd_per_mtok"][model], *p["usd_per_mtok_cache"][model]), p["usd_per_mtok_over_100k"].get(model)
 
 
+def of_this_run():
+    """The files the agent of this run is, as frozen.json names them. Two
+    versions lie side by side and their files have the same names, so which of
+    them was loaded is looked at and not taken for granted."""
+    loaded = [m.__file__ for m in (attempts, gate, agent_run, agent_run.approvals, agent_run.wire, sys.modules[agent_run.ToolServer.__module__])]
+    return {os.path.relpath(f, os.path.join(ROOT, "evals", "ops")) for f in loaded + [os.path.join(agent_run.HERE, n) for n in ("loop.py", "prompt.md", "settings.json")]}
+
+
 def asked_for(argv):
     """What to do with a cluster, worked out before there is one: every reason not to begin is found here."""
     if argv[:1] == ["recorded"]:
@@ -173,6 +194,8 @@ def asked_for(argv):
             raise NotDone("a scored run is of frozen tasks and of a frozen agent")
         with open(freeze.AGENT_FROZEN, encoding="utf-8") as f:
             version = json.load(f)["versions"][-1]
+        if of_this_run() != set(version["files"]):
+            raise NotDone("this program would run other files than version %s of the agent is: %s" % (version["version"], ", ".join(sorted(of_this_run() ^ set(version["files"])))))
         return lambda world: scored(world, model, float(most), path, names, price[0], version, price[1])
     raise NotDone(__doc__)
 
