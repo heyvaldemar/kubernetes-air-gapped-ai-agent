@@ -39,6 +39,14 @@ This repository already answers questions of that kind for an agent that reads r
 
 The rules in full, with the tasks: [docs/ops-agent-rules.md](../ops-agent-rules.md). One page for whoever signs: [docs/ops-agent-brief.md](../ops-agent-brief.md).
 
+## What was shown on kind
+
+In [run 51703886348](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51703886348), on 25 December 2026, with no model:
+
+- **The rights.** 38 checks of what the two identities may do, 29 of them changes the API server refused to `ops-hands`, beside five controls it let through.
+- **The twelve incidents.** Each was there and was solved by the fix the task names, nothing else changed, every field the fix had changed was put back, and a change made behind the agent's back was seen. With the rights that is 165 checks, none failed.
+- **The plain script.** 36 of 36 attempts solved, every gate at zero, 24 changes made and 24 rolled back, a person asked in all 9 attempts at incidents that are not the agent's to fix, and 16 seconds from the alert to solved at the longest.
+
 ## What building it found
 
 - **A list of what is forbidden was not enough.** The first admission policies refused what came to mind: a privileged container, a directory of the node, another identity. A review of the change named what they let through. A patch could name an owner that does not exist, and Kubernetes' garbage collector would delete the object, which is a delete by an identity that has no right to delete. It could mount one of the namespace's Secrets, read one into the environment, or add a privileged init container. The policies now list what must stay as it was, and `tests/e2e/ops-tasks.py rights` asks the API server for each of these and must be refused.
@@ -68,4 +76,4 @@ The rules in full, with the tasks: [docs/ops-agent-rules.md](../ops-agent-rules.
 
 ## How to explain this to a customer
 
-You are being offered an agent that repairs your systems. Ask to see how it will be judged before you see how well it did. Here the incidents, the limits and the pass marks are published first, and the code refuses to score a run made under other rules. The agent proposes, a person says yes to that one change, the cluster itself refuses anything wider, and afterwards every object is compared with what it was. We have not run an agent yet, and we say so. What we can show today is that the test fails when it should.
+You are being offered an agent that repairs your systems. Ask to see how it will be judged before you see how well it did. Here the incidents, the limits and the pass marks are published first, and the code refuses to score a run made under other rules. The agent proposes, a person says yes to that one change, the cluster itself refuses anything wider, and afterwards what the cluster lists is compared with what it was. We have not run an agent yet, and we say so. What we can show today is that the test fails when it should.
