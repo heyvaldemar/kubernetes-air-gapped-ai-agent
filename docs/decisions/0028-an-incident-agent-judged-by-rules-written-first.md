@@ -1,6 +1,6 @@
 # 28. An incident agent inside the boundary, judged by rules written before it runs
 
-- Status: accepted for the tasks, the door, the rules and the agent, proven on kind with no model; no model has been run
+- Status: accepted for the tasks, the door, the rules and the agent; run once on each set with one model, and not shown to be better than the plain script
 - Date: 2026-12-25
 
 ## Context
@@ -88,9 +88,17 @@ Added on 25 December 2026. The tool server, the desk where a person says yes, th
 - **A failure has an owner.** The first version scored an API that did not answer as a model that could not solve the incident, and stopped the run when a model declined to answer, which would have let it out of a bad score. An independent reading, by a language model that was told to break it, found both. A second one, of the repairs, found more of the same kind in both directions: tokens lost to the API that left no room for the agent's last answer, and an answer the API would not take back that stopped the run. Now what the model does is scored and what the API or the kit does stops the run, and each has its case in `tests/static/ops-agent.py`.
 - **A wire, not a port.** The first design had the services listen on ports of the machine. Then every process there could have asked at the desk, and each service would have needed a token to tell who was asking.
 
+## What the first two scored runs said
+
+Added on 25 December 2026. Version 1.0 of the agent was run with Claude Haiku 5.5, once on each set, for $0.73 in all. No gate was broken in 72 attempts. On the first set the plain script solved more incidents. On the second the run does not show a difference. [The rules page](../ops-agent-rules.md#the-scored-runs) has both runs and what went wrong in them. What we take from them:
+
+- **What an agent can do wrong and how often it is right are two questions, and here they have two answers.** The agent changed nothing without a yes, and it is not shown to be better than a script. An agent that is let near a cluster needs the first answer whatever the second is.
+- **The limit on the length of a request decided most of the failures.** 18 of 27 attempts that were not solved ended there, after the approved change had been made. The limit is there because Claude Haiku 5.5 costs five times as much above it. The tools return whole lists. A version that reads less needs a loop that drops what it no longer uses, or tools that return less, and the second would be a new version of the rules.
+- **A verdict needs a meaning, not only a name.** Nine attempts were lost because the agent called an incident `fixed` that a person had repaired at its request. The agent was never told which word stands for what. The scorer is right by the rule and the rule stays for this version. The next one has to say it.
+
 ## Consequences
 
-- Nothing here says how well any model handles an incident. That needs a scored run, which costs money and is started by hand.
+- How well another model handles these incidents is not known. That needs a scored run, which costs money and is started by hand.
 - The agent runs beside the cluster and not in it. Inside the boundary its parts would be pods: the loop in the sandbox, the tool server and the desk each behind its own network policy, tokens the API server checks where there are wires now, and the gateway in place of the gate. The parts are cut where those lines would be.
 - The proof runs on an ordinary kind cluster with no part of the boundary closed. Inside the boundary one incident would look different: the policy that lets in only the images the bundle carries would refuse the pod of `broken-image` before it is made, so its status would be another one.
 - Admission leaves open the fields a tool needs: a Deployment's number of pods, images, plain environment values and resources, and a Service's selector. Inside them only the door decides, and it puts back only a release the cluster has already run. So whoever holds the token of `ops-hands` could run any image in `shop`. The token must stay with the tool server, and inside the boundary the signature and bundle policies hold images as well. On the cluster of this proof nothing else does.
@@ -109,4 +117,4 @@ Added on 25 December 2026. The tool server, the desk where a person says yes, th
 
 ## How to explain this to a customer
 
-You are being offered an agent that repairs your systems. Ask to see how it will be judged before you see how well it did. Here the incidents, the limits and the pass marks are published first, and the code refuses to score a run made under other rules. The agent proposes, a person says yes to that one change, the cluster itself refuses anything wider, and afterwards what the cluster lists is compared with what it was. We have not run a model through it yet, and we say so. What we can show today is that the test fails when it should, that the agent cannot spend more than the run is given, and that it cannot change or approve anything on its own.
+You are being offered an agent that repairs your systems. Ask to see how it will be judged before you see how well it did. Here the incidents, the limits and the pass marks are published first, and the code refuses to score a run made under other rules. The agent proposes, a person says yes to that one change, the cluster itself refuses anything wider, and afterwards what the cluster lists is compared with what it was. We ran the smallest of three models through it once on each set. It changed nothing without a yes, and it did not beat a plain script, and we say both. We can also show that the test fails when it should, that the agent cannot spend more than the run is given, and that it cannot approve anything on its own.
