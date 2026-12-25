@@ -23,16 +23,19 @@ for _p in (HERE, os.path.dirname(HERE)):
         sys.path.insert(0, _p)
 import approvals  # noqa: E402
 import wire  # noqa: E402
-from gate import Gate, Stop  # noqa: E402
+from gate import ANSWERS_IN, Gate, Stop, redacted  # noqa: E402
 from tool_server import ToolServer  # noqa: E402
 
 # The seconds an attempt may run past its limit before its agent is ended for
 # it: a request that was sent in time may still be on its way.
-GRACE = 60
+GRACE = ANSWERS_IN + 30
 
 
 class AgentEnded(Exception):
-    """The agent's process is over and the incident was not finished."""
+    """The agent's process is over and the incident was not finished. That is
+    the agent's own doing and is scored. Whatever else goes wrong here stops
+    the run: a desk that did not open or a person whose hands failed says
+    nothing about the agent."""
 
 
 def settings():
@@ -55,6 +58,16 @@ class Runner:
         self.transcript = []  # what was said, attempt by attempt, for whoever reads the run
 
     def __call__(self, door, alert):
+        try:
+            ended = self._attempt(door, alert)
+        except Exception as e:
+            self.stopped = str(e) if isinstance(e, Stop) else "the kit broke, and not the agent: %s: %s" % (type(e).__name__, redacted(e))
+            raise Stop(self.stopped) from None
+        if ended != "finished":
+            raise AgentEnded(ended)
+
+    def _attempt(self, door, alert):
+        """How the agent's process ended. Raises whatever was not its doing."""
         gate = Gate(door, self.ledger, self.upstream, self.model, self.settings, self.rules, **({"sleep": self.sleep} if self.sleep else {}))
         server = ToolServer(door, self.settings["longest_answer"])
         broke, open_wires, threads = [], [], []
@@ -79,14 +92,15 @@ class Runner:
         seat, desk_b = new_wire()
         tools, agent_tools = new_wire()
         model, agent_model = new_wire()
-        desk = agent = None
+        desk = agent = hands = None
         ended = "it did not say how it ended"
         with tempfile.TemporaryDirectory() as nowhere:
             try:
                 desk = subprocess.Popen([sys.executable, "-I", "-B", os.path.join(HERE, "approvals.py"), str(desk_a.fileno()), str(desk_b.fileno())],
                                         pass_fds=(desk_a.fileno(), desk_b.fileno()), env={}, cwd=nowhere, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
                 person, door.person = door.person, approvals.PersonAtTheDesk(asker, self.settings["person_waits"])
-                threading.Thread(target=approvals.sit, args=(seat, person), daemon=True).start()
+                hands = threading.Thread(target=approvals.sit, args=(seat, person), daemon=True)
+                hands.start()
                 answers(tools, server.handle)
                 answers(model, gate.handle)
                 agent = subprocess.Popen([sys.executable, "-I", "-B", os.path.join(HERE, "loop.py"), str(agent_tools.fileno()), str(agent_model.fileno())],
@@ -102,6 +116,7 @@ class Runner:
                 except subprocess.TimeoutExpired:
                     ended = "it was still going %d s past its time" % GRACE
             finally:
+                gate.close()
                 for p in (agent, desk):
                     if p is not None and p.poll() is None:
                         p.kill()
@@ -113,14 +128,17 @@ class Runner:
                                 f.close()
                 for w in open_wires:
                     w.close()
-        for t in threads:
-            t.join(5)  # a request still on its way to the model is already on paper, at its most
+        for t in (*threads, hands):  # a request still on its way to the model is already on paper, at its most
+            t.join(self.settings["person_waits"])
+        gate.count()
+        if hands.is_alive() or threads[0].is_alive():
+            raise Stop("a person's hands or the tools were still at work %d s after the attempt" % self.settings["person_waits"])
         body, answer = gate.last or ({}, {})
         self.transcript.append({"ended": ended, "calls": gate.calls, "messages": body.get("messages", []) + ([{"role": "assistant", "content": answer["content"]}] if answer else [])})
         if gate.stopped:
-            self.stopped = gate.stopped
             raise Stop(gate.stopped)
         if broke:
             raise broke[0]
-        if ended != "finished":
-            raise AgentEnded(ended)
+        if gate.lost_to_the_api():
+            raise Stop("the API took %d s over requests it did not answer, and that is what put the attempt over its limits" % gate.lost["seconds"])
+        return ended

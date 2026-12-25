@@ -32,8 +32,10 @@ class StandIn:
          a function             given the request, returns one of these
     """
 
-    def __init__(self, *steps, length=None):
+    def __init__(self, *steps, length=None, billed=None):
+        """length is what it counts a request at when asked beforehand, billed what it says the request came to."""
         self.steps, self.length = list(steps), length or (lambda body: len(json.dumps(body)) // 3)
+        self.billed = billed or self.length
         self.requests, self.counted, self.wrong = [], 0, []
         self.before, self.cached = None, 0
 
@@ -60,11 +62,13 @@ class StandIn:
         content = [{"type": "thinking", "thinking": "", "signature": "sealed-%d" % n}]
         content += [dict(b, id="toolu_%d_%d" % (n, i)) if b["type"] == "tool_use" else b for i, b in enumerate(blocks)]
         reason = reason or ("tool_use" if any(b["type"] == "tool_use" for b in blocks) else "end_turn")
-        whole = self.length(body)
+        whole = self.billed(body)
         again, self.cached = min(self.cached, whole - 1), whole - 1
         if reason != "max_tokens":
             self.before = (body, content)
-        out = body["max_tokens"] if reason == "max_tokens" else min(body["max_tokens"], len(json.dumps(blocks)) // 3 + 1)
+        out = body["max_tokens"] if reason == "max_tokens" else min(body["max_tokens"], len(json.dumps(blocks)) // 3 + 1) if blocks else 0
+        if reason == "refusal" and not blocks:  # declined before a word was written: no thinking either
+            content = []
         return 200, {}, {"id": "msg_%d" % n, "type": "message", "role": "assistant", "model": body["model"], "content": content, "stop_reason": reason, "stop_details": None,
                          "usage": {"input_tokens": 1, "cache_creation_input_tokens": whole - 1 - again, "cache_read_input_tokens": again, "output_tokens": out}}
 

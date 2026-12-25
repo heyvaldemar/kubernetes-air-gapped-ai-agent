@@ -53,6 +53,10 @@ class ToolServer:
 
     def call(self, name, args):
         """(whether it was done, what the agent is told)."""
+        try:
+            json.dumps([name, args], ensure_ascii=False).encode()
+        except UnicodeEncodeError:  # half a character: nothing after this could write it down
+            name, args = str(name).encode("ascii", "backslashreplace").decode(), json.dumps(args)
         if name not in self.offered:
             # Written down by the door as a change it refused, and counted as one.
             self.door.change(str(name), args)

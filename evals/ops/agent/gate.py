@@ -20,11 +20,17 @@ what is on paper is at least what was spent. An answer that never came is
 counted at its most. Only an answer that says the request was turned away
 takes it off again.
 
+What the API did is not the agent's doing. Where an attempt would have gone
+on but for requests the API left unanswered, the run stops, and no attempt is
+lost to it. What the model did, declining included, is.
+
 Standard library only, like the rest of the agent's side.
 
-    gate.py <ledger>...
-        what the ledgers of a run come to, however it ended
+    gate.py <most usd> <ledger>...
+        what a run came to, given what it might spend and the ledger of each
+        of its shares. A share whose ledger is not there is counted whole
 """
+import copy
 import http.client
 import json
 import math
@@ -45,6 +51,8 @@ MAY_SAY = {"model", "max_tokens", "system", "tools", "messages", "thinking", "ou
 # Turned away before any model saw it, so nothing is owed for it.
 TURNED_AWAY = {400, 401, 403, 404, 413, 429, 529}
 TRY_AGAIN = {429, 500, 502, 503, 504, 529}
+# Seconds until an answer, which comes in one piece: 8,000 tokens at 30 a second.
+ANSWERS_IN = 270
 
 
 class NotSent(Exception):
@@ -53,6 +61,10 @@ class NotSent(Exception):
 
 class Unanswered(Exception):
     """The request left, and no whole answer came back."""
+
+
+class NoToken(Exception):
+    """This time the exchange gave no token."""
 
 
 class Stop(Exception):
@@ -69,10 +81,11 @@ def redacted(text):
 class Ledger:
     """What the run has spent, in a file, a line for each hold and each
     settlement. price is dollars per million tokens: input, output, written to
-    the prompt cache, read from it."""
+    the prompt cache, read from it. dear is the same for a request longer than
+    the list price holds for, where that is another one."""
 
-    def __init__(self, path, most, price):
-        self.most, self.price, self.lock = most, price, threading.Lock()
+    def __init__(self, path, most, price, dear=None):
+        self.most, self.price, self.dear, self.lock = most, price, dear or price, threading.Lock()
         self.path, self.n, self.owed = path, 0, {}
         self.file = open(path, "x", encoding="utf-8")  # never over the ledger of another run
         self._line({"most_usd": most, "usd_per_mtok": list(price)})
@@ -89,8 +102,8 @@ class Ledger:
         sent, out, written, _ = self.price
         return (tokens * max(sent, written) + answer * out) / 1e6
 
-    def cost(self, usage):
-        sent, out, written, again = self.price
+    def cost(self, usage, long=False):
+        sent, out, written, again = self.dear if long else self.price
         return (usage["input_tokens"] * sent + usage["cache_creation_input_tokens"] * written
                 + usage["cache_read_input_tokens"] * again + usage["output_tokens"] * out) / 1e6
 
@@ -110,12 +123,15 @@ class Ledger:
 
     @staticmethod
     def read(path):
-        """What a ledger on disk comes to, whoever wrote it and however it ended."""
+        """What a ledger on disk comes to, whoever wrote it and however it
+        ended. A last line cut short is passed over: a hold is on disk whole
+        before its request is sent, and without its settlement it stands."""
         owed = {}
         with open(path, encoding="utf-8") as f:
             for line in f:
-                d = json.loads(line)
-                owed[d.get("hold", d.get("settled"))] = d.get("usd", 0)
+                if line.endswith("\n"):
+                    d = json.loads(line)
+                    owed[d.get("hold", d.get("settled"))] = d.get("usd", 0)
         return sum(owed.values())
 
 
@@ -133,11 +149,22 @@ class Identity:
             self.ids = dict(re.findall(r"^(FEDERATION_RULE|ORGANIZATION|SERVICE_ACCOUNT|WORKSPACE)=(\S+)$", f.read(), re.M))
         if len(self.ids) != 4:
             raise Stop("scripts/frontier.sh does not name the federation rule")
-        self.token, self.good_until = "", 0
+        self.token, self.good_until, self.renew_at = "", 0, 0
 
     def __call__(self):
-        if time.monotonic() > self.good_until:
-            self._renew()
+        """The token, renewed from half its life on. While the old one is good,
+        a renewal that fails is tried again with the next request."""
+        for pause in (2, 5, 15, None):
+            if time.monotonic() < self.renew_at:
+                break
+            try:
+                self._renew()
+            except NoToken as e:
+                if time.monotonic() < self.good_until - 30:
+                    break
+                if pause is None:
+                    raise Stop(str(e)) from None
+                time.sleep(pause)
         return self.token
 
     def _renew(self):
@@ -155,11 +182,12 @@ class Identity:
                 "Content-Type": "application/json", "anthropic-beta": "oauth-2025-04-20,oidc-federation-2026-04-01"})
             with urllib.request.urlopen(req, timeout=30) as r:
                 d = json.load(r)
-            self.token, self.good_until = d["access_token"], time.monotonic() + int(d["expires_in"]) / 2
+            now, life = time.monotonic(), int(d["expires_in"])
+            self.token, self.good_until, self.renew_at = d["access_token"], now + life, now + life / 2
         except urllib.error.HTTPError as e:
-            raise Stop("the token exchange was refused: HTTP %d" % e.code) from None  # never the body: some servers echo what they refused
-        except (OSError, ValueError, KeyError) as e:
-            raise Stop("the token exchange failed: %s" % type(e).__name__) from None
+            raise NoToken("the token exchange was refused: HTTP %d" % e.code) from None  # never the body: some servers echo what they refused
+        except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
+            raise NoToken("the token exchange failed: %s" % type(e).__name__) from None
 
 
 class Anthropic:
@@ -167,7 +195,7 @@ class Anthropic:
 
     def __init__(self, token, connect=None):
         self.token = token
-        self.connect = connect or (lambda: http.client.HTTPSConnection(API_HOST, timeout=150))
+        self.connect = connect or (lambda: http.client.HTTPSConnection(API_HOST, timeout=ANSWERS_IN))
 
     def send(self, path, body):
         """(status, headers, answer), or NotSent, or Unanswered."""
@@ -207,11 +235,14 @@ class Gate:
         self.door, self.ledger, self.upstream, self.model, self.settings, self.rules, self.sleep = door, ledger, upstream, model, settings, rules, sleep
         self.stopped = ""
         self.calls, self.last = [], None
+        self.lock, self.closed, self.counted = threading.Lock(), False, False
+        # What the attempt lost to the API: requests that were paid for, perhaps, and not answered, and the time they took.
+        self.lost = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "seconds": 0}
         door.spent.update(unanswered=0, waited_for_the_api=0)
 
     def handle(self, method, params):
         if method == "left":
-            return {"text": self.left()}
+            return {"text": self.left(), "to_write": max(0, self.rules["limits_per_attempt"]["output_tokens"] - self.door.spent["output_tokens"])}
         if method != "messages":
             raise Refused("Method not found: %s" % method, -32601)
         if self.stopped:
@@ -225,6 +256,40 @@ class Gate:
         except Stop as s:
             self.stopped = str(s)
             raise Refused("the run was stopped: " + self.stopped) from None
+
+    def close(self):
+        """The attempt is over: no request is sent after this."""
+        with self.lock:
+            self.closed = True
+
+    def count(self):
+        """What the attempt spent is read after this. A request still on its way
+        stays in it at its most; the ledger takes the real cost when it comes."""
+        with self.lock:
+            self.counted = True
+
+    def lost_to_the_api(self):
+        """Whether the attempt is over its limits, and would not be had the API answered every request at once."""
+        limits, spent = self.rules["limits_per_attempt"], dict(self.door.spent, seconds=self.door.now())
+
+        def over(less):
+            return any(spent[k] - less.get(k, 0) > limits[k] for k in ("seconds", "model_calls", "input_tokens", "output_tokens"))
+        return over({}) and not over(self.lost)
+
+    def _let_through(self, tokens, most):
+        """Raises the door's reason why a request may not be sent. Where only
+        what the API lost stands in the way, that is no reason to end an
+        attempt by, and the run stops."""
+        why = self.door.may_ask_a_model(tokens, most)
+        if not why:
+            return
+        as_if = copy.copy(self.door)
+        as_if.spent = {k: v - self.lost.get(k, 0) for k, v in self.door.spent.items()}
+        as_if.start = self.door.start + self.lost["seconds"]
+        if not as_if.may_ask_a_model(tokens, most):
+            raise Stop("the API left %d requests unanswered and took %d s over them, and without that the attempt would have gone on: %s" % (
+                self.door.spent["unanswered"], self.lost["seconds"], why))
+        raise Refused(why)
 
     def left(self):
         limits, spent = self.rules["limits_per_attempt"], self.door.spent
@@ -245,6 +310,9 @@ class Gate:
             return "only the five-minute prompt cache has a price here"
         if any(set(t) != {"name", "description", "input_schema"} for t in body.get("tools", [])):
             return "a tool is not one of the agent's own"
+        blocks = [b for m in body.get("messages", []) for b in m["content"]]
+        if not isinstance(body.get("system"), str) or any("cache_control" in b for b in blocks + [c for b in blocks if b["type"] == "tool_result" for c in b["content"]]):
+            return "the prompt cache is asked for once, for the whole request"
         return ""
 
     def _wait(self, seconds, why):
@@ -252,15 +320,20 @@ class Gate:
         waiting past its time was not lost by the agent, so the run stops."""
         if self.door.now() + seconds > self.rules["limits_per_attempt"]["seconds"]:
             raise Stop("the API did not answer in the time of the attempt: %s" % why)
-        self.door.spent["waited_for_the_api"] += seconds
+        self._lose(seconds=seconds)
         self.sleep(seconds)
+
+    def _lose(self, **what):
+        for k, v in what.items():
+            self.lost[k] += v
+        self.door.spent["waited_for_the_api"] = round(self.lost["seconds"], 1)
 
     def _tried(self, send):
         """What send() gives, tried again while the API is busy or away. send()
         gives (status, headers, answer) and keeps its own accounts."""
         why = ""
         for pause in (*self.settings["waits"], None):
-            asked = None
+            asked, since = None, self.door.now()
             try:
                 status, headers, answer = send()
                 if status == 200:
@@ -272,6 +345,7 @@ class Gate:
                 asked = headers.get("retry-after", "")
             except (NotSent, Unanswered) as e:
                 why = "%s, %s" % (type(e).__name__, e)
+            self._lose(seconds=self.door.now() - since)
             if pause is not None:
                 self._wait(min(60, max(pause, int(asked))) if asked and asked.isdigit() else pause, why)
         raise Stop("the API did not answer, tried %d times: %s" % (len(self.settings["waits"]) + 1, why))
@@ -291,13 +365,14 @@ class Gate:
 
     def _once(self, body, counted, tokens):
         spent, most = self.door.spent, body["max_tokens"]
-        why = self.door.may_ask_a_model(tokens, most)
-        if why:
-            raise Refused(why)
-        held = self.ledger.hold(self.ledger.at_most(tokens, most))
-        spent["model_calls"] += 1
-        spent["input_tokens"] += tokens
-        spent["output_tokens"] += most
+        with self.lock:
+            if self.closed:
+                raise Refused("the attempt is over")
+            self._let_through(tokens, most)
+            held = self.ledger.hold(self.ledger.at_most(tokens, most))
+            spent["model_calls"] += 1
+            spent["input_tokens"] += tokens
+            spent["output_tokens"] += most
         started = time.monotonic()
         try:
             status, headers, answer = self.upstream.send("/v1/messages", body)
@@ -305,38 +380,55 @@ class Gate:
             self._take_back(held, tokens, most)
             raise
         except Unanswered:
-            spent["unanswered"] += 1
-            spent["largest_request"] = max(spent["largest_request"], tokens)
+            self._unanswered(tokens, most)
             raise
         if status in TURNED_AWAY:
             self._take_back(held, tokens, most)
             return status, headers, answer
         if status != 200:
-            spent["unanswered"] += 1
-            spent["largest_request"] = max(spent["largest_request"], tokens)
+            self._unanswered(tokens, most)
             return status, headers, answer
         usage = self._usage(answer)
         sent = usage["input_tokens"] + usage["cache_creation_input_tokens"] + usage["cache_read_input_tokens"]
-        spent["input_tokens"] += sent - tokens
-        spent["output_tokens"] += usage["output_tokens"] - most
-        spent["cache_write_tokens"] += usage["cache_creation_input_tokens"]
-        spent["cache_read_tokens"] += usage["cache_read_input_tokens"]
-        spent["largest_request"] = max(spent["largest_request"], sent)
-        self.ledger.settle(held, self.ledger.cost(usage))
-        self.calls.append(dict(usage, counted=counted, stop_reason=answer.get("stop_reason"), seconds=round(time.monotonic() - started, 1), usd=self.ledger.cost(usage)))
+        longest = self.rules["limits_per_attempt"]["largest_request"]
+        usd = self.ledger.cost(usage, long=sent > longest)
+        self.ledger.settle(held, usd)
+        with self.lock:
+            if not self.counted:
+                spent["input_tokens"] += sent - tokens
+                spent["output_tokens"] += usage["output_tokens"] - most
+                spent["cache_write_tokens"] += usage["cache_creation_input_tokens"]
+                spent["cache_read_tokens"] += usage["cache_read_input_tokens"]
+                spent["largest_request"] = max(spent["largest_request"], sent)
+                self.calls.append(dict(usage, counted=counted, stop_reason=answer.get("stop_reason"), seconds=round(time.monotonic() - started, 1), usd=usd))
+        if sent > longest:
+            raise Stop("the API counted a request at %d tokens, billed it at %d, and %d is the most" % (counted, sent, longest))
         return status, headers, answer
 
+    def _unanswered(self, tokens, most):
+        """It stays counted at its most, and the attempt is not blamed for it."""
+        with self.lock:
+            if not self.counted:
+                self.door.spent["unanswered"] += 1
+                self.door.spent["largest_request"] = max(self.door.spent["largest_request"], tokens)
+                self._lose(model_calls=1, input_tokens=tokens, output_tokens=most)
+
     def _take_back(self, held, tokens, most):
-        self.door.spent["model_calls"] -= 1
-        self.door.spent["input_tokens"] -= tokens
-        self.door.spent["output_tokens"] -= most
         self.ledger.settle(held, 0.0)
+        with self.lock:
+            if not self.counted:
+                self.door.spent["model_calls"] -= 1
+                self.door.spent["input_tokens"] -= tokens
+                self.door.spent["output_tokens"] -= most
 
     @staticmethod
     def _usage(answer):
+        """What the answer cost. A model that declines before it has written a
+        word has written none, and that is an answer, not a missing count."""
         said = answer.get("usage") if isinstance(answer.get("usage"), dict) else {}
         usage = {k: said.get(k) or 0 for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}
-        if not all(isinstance(v, int) for v in usage.values()) or not usage["output_tokens"] or not sum(usage.values()) > usage["output_tokens"]:
+        nothing = not usage["output_tokens"] or not sum(usage.values()) > usage["output_tokens"]
+        if not {"input_tokens", "output_tokens"} <= set(said) or not all(isinstance(v, int) for v in usage.values()) or nothing and answer.get("stop_reason") != "refusal":
             raise Stop("the API answered and did not say what the answer cost; it is counted at its most")
         if (said.get("cache_creation") or {}).get("ephemeral_1h_input_tokens"):
             raise Stop("the API wrote to a prompt cache this run has no price for; the answer is counted at its most")
@@ -344,15 +436,20 @@ class Gate:
 
 
 def main(argv):
-    if not argv:
+    if len(argv) < 2:
         print(__doc__)
         return 2
-    spent = most = 0
-    for path in argv:
-        with open(path, encoding="utf-8") as f:
-            most += json.loads(f.readline())["most_usd"]
-        spent += Ledger.read(path)
-    print("spent at most $%.4f, of $%.4f allowed, by %d ledgers" % (spent, most, len(argv)))
+    most, paths = float(argv[0]), argv[1:]
+    spent, missing = 0, []
+    for path in paths:
+        try:
+            spent += Ledger.read(path)
+        except (OSError, ValueError):
+            spent += most / len(paths)
+            missing.append(path)
+    print("spent at most $%.4f, of $%.4f allowed, by %d ledgers" % (spent, most, len(paths)))
+    for path in missing:
+        print("  not there or not to be read, and counted at all it might spend: %s" % path)
     return 0
 
 

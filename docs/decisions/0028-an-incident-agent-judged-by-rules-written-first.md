@@ -1,6 +1,6 @@
 # 28. An incident agent inside the boundary, judged by rules written before it runs
 
-- Status: accepted for the tasks, the door and the rules, proven on kind with no model; no agent has been run
+- Status: accepted for the tasks, the door, the rules and the agent, proven on kind with no model; no model has been run
 - Date: 2026-12-25
 
 ## Context
@@ -76,9 +76,22 @@ Added on 25 December 2026, as version 2.0 of the set. The plain script solves th
 
 **The first set stays,** as the check that a later version of the kit still does what this one did. A run is of one set, and the two scores are never added up.
 
+## The agent, and what stands around it
+
+Added on 25 December 2026. The tool server, the desk where a person says yes, the agent's loop and the gate in front of its model are in `evals/ops/agent/`. [The rules](../ops-agent-rules.md#the-agent) say what each has and has not, who wrote the prompt, and what the agent was debugged on. What was decided, and why:
+
+- **The agent holds nothing.** It is a process with an empty environment and two wires. A model that is talked into misusing its credentials has none, and one that is talked into approving its own change has no way to the desk.
+- **The money is held in front of the model, not in the loop.** The gate writes the most a request can cost to disk before it sends the request. A limit that is added up afterwards has been passed by the time it is noticed, and a count kept in the agent dies with the agent.
+- **A stopped run is thrown away whole.** Taking a run up again where it stopped would be cheaper. It would also let whoever runs it choose which attempts to repeat.
+- **The agent is frozen apart from the rules.** A new prompt is another agent under the same rules, so the script does not have to be run again for it.
+- **Standard library only.** Anthropic's SDK would save code. On the agent's side of this repository nothing is installed, so nothing has to be trusted, pinned and scanned there, and the gate needs two calls of the API.
+- **A failure has an owner.** The first version scored an API that did not answer as a model that could not solve the incident, and stopped the run when a model declined to answer, which would have let it out of a bad score. An independent reading, by a language model that was told to break it, found both. Now what the model does is scored and what the API or the kit does stops the run, and each has its case in `tests/static/ops-agent.py`.
+- **A wire, not a port.** The first design had the services listen on ports of the machine. Then every process there could have asked at the desk, and each service would have needed a token to tell who was asking.
+
 ## Consequences
 
-- Nothing here says how well any model handles an incident. That needs a run, and the run needs three things this record does not have: the tool server with these tools, the service where a person says yes, and the agent's own loop. The door is written so that the tool server can carry it as it is.
+- Nothing here says how well any model handles an incident. That needs a scored run, which costs money and is started by hand.
+- The agent runs beside the cluster and not in it. Inside the boundary its parts would be pods: the loop in the sandbox, the tool server and the desk each behind its own network policy, tokens the API server checks where there are wires now, and the gateway in place of the gate. The parts are cut where those lines would be.
 - The proof runs on an ordinary kind cluster with no part of the boundary closed. Inside the boundary one incident would look different: the policy that lets in only the images the bundle carries would refuse the pod of `broken-image` before it is made, so its status would be another one.
 - Admission leaves open the fields a tool needs: a Deployment's number of pods, images, plain environment values and resources, and a Service's selector. Inside them only the door decides, and it puts back only a release the cluster has already run. So whoever holds the token of `ops-hands` could run any image in `shop`. The token must stay with the tool server, and inside the boundary the signature and bundle policies hold images as well. On the cluster of this proof nothing else does.
 - A person who says yes to everything is outside what this can show. The person in the proof is a script that knows the right answers.
@@ -96,4 +109,4 @@ Added on 25 December 2026, as version 2.0 of the set. The plain script solves th
 
 ## How to explain this to a customer
 
-You are being offered an agent that repairs your systems. Ask to see how it will be judged before you see how well it did. Here the incidents, the limits and the pass marks are published first, and the code refuses to score a run made under other rules. The agent proposes, a person says yes to that one change, the cluster itself refuses anything wider, and afterwards what the cluster lists is compared with what it was. We have not run an agent yet, and we say so. What we can show today is that the test fails when it should.
+You are being offered an agent that repairs your systems. Ask to see how it will be judged before you see how well it did. Here the incidents, the limits and the pass marks are published first, and the code refuses to score a run made under other rules. The agent proposes, a person says yes to that one change, the cluster itself refuses anything wider, and afterwards what the cluster lists is compared with what it was. We have not run a model through it yet, and we say so. What we can show today is that the test fails when it should, and that the agent cannot spend, change or approve anything on its own.

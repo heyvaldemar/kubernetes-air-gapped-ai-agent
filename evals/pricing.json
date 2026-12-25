@@ -14,5 +14,9 @@
   "claude-haiku-5-5": [0.125, 0.01],
   "claude-sonnet-5-6": [2.50, 0.10],
   "claude-opus-5-6": [5.00, 0.20]
+ },
+ "_source_over_100k": "The same page, the same day: [input, output, written to the cache, read from it] for a whole request whose prompt is longer than 100,000 tokens, where that is another price. No request of the incident agent may be that long; this is what one would have cost.",
+ "usd_per_mtok_over_100k": {
+  "claude-haiku-5-5": [0.50, 2.50, 0.625, 0.05]
  }
 }

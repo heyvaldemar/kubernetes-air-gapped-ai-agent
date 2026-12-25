@@ -52,4 +52,4 @@ Plain and specific. No em dashes, no marketing words, no claim the evidence does
 
 - Print a secret, or put one in a file, a log or an argument. Keys and the boundary's CA are made per run.
 - Turn off or weaken a check, a policy or a gate to get a run green.
-- Touch anything outside this repository's own CI to test a change: no cloud resources, no outside services. The model runs inside the boundary. The one exception is the frontier job's call to Anthropic's API, through the one way out ADR 14 opens, with a token minted per run; never an API key, here or in a repository secret.
+- Touch anything outside this repository's own CI to test a change: no cloud resources, no outside services. The model runs inside the boundary. The one exception is the frontier job's call to Anthropic's API, through the one way out ADR 14 opens, with a token minted per run; never an API key, here or in a repository secret. A scored run of the incident agent (`.github/workflows/ops-agent.yml`, ADR 28) calls the same API with the same kind of token, and costs money each time: it is started by a person, on main, and never to test a change. Its stand-in is for that.

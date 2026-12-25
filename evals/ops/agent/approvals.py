@@ -114,14 +114,22 @@ class PersonAtTheDesk:
     def __init__(self, wire, wait):
         self.wire, self.wait, self.last = wire, wait, None
 
+    def _ask(self, method, **params):
+        """A no comes back as an answer. A desk that refuses the question itself
+        is broken, and the agent is not told of that as if it were a no."""
+        try:
+            return self.wire.ask(method, params)
+        except Refused as r:
+            raise RuntimeError("the desk: " + r.message) from None
+
     def says_yes(self, tool, args):
-        asked = self.wire.ask("ask", {"tool": tool, "args": args})
+        asked = self._ask("ask", tool=tool, args=args)
         self.last = asked["id"]
-        taken = self.wire.ask("take", {"id": asked["id"], "wait": self.wait})
+        taken = self._ask("take", id=asked["id"], wait=self.wait)
         return taken["yes"] is True and taken["digest"] == judge.digest(tool, args)
 
     def does(self, args):
-        error = self.wire.ask("done", {"id": self.last, "wait": self.wait})["error"]
+        error = self._ask("done", id=self.last, wait=self.wait)["error"]
         if error:
             raise RuntimeError(error)
 

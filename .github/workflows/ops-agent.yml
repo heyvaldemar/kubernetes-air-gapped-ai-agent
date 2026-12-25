@@ -13,7 +13,8 @@ name: The incident agent, scored
 #   - it refuses tasks or an agent that changed since they were frozen
 #
 # A run that was stopped is not scored: the score needs every attempt. It is
-# made once more, whole, and both are told of.
+# made once more, whole, and both are told of. "Re-run failed jobs" would mend
+# a run share by share and spend a share's dollars again, so it does nothing.
 on:
   workflow_dispatch:
     inputs:
@@ -42,7 +43,7 @@ concurrency:
 jobs:
   attempts:
     name: ${{ inputs.model }}, ${{ inputs.set }} set, ${{ matrix.share }} of 6
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
@@ -51,7 +52,7 @@ jobs:
       # token of the API. The agent's own process is given neither.
       id-token: write
     strategy:
-      fail-fast: false
+      fail-fast: true  # one share stopped, and the run cannot be scored: the others spend no more
       matrix:
         share: [1, 2, 3, 4, 5, 6]
     env:
@@ -105,7 +106,7 @@ jobs:
   score:
     name: Scored by the published rules, beside the plain script
     needs: attempts
-    if: always() && github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -123,9 +124,11 @@ jobs:
       # Ends 2 when an attempt is missing, as after a stop, and 1 when a gate
       # did not hold. What was spent is told in either case.
       - name: Its score, and what it spent
+        env:
+          MOST_USD: ${{ inputs.most_usd }}
         run: |
           cd "$RUNNER_TEMP/records"
-          python3 "$GITHUB_WORKSPACE/evals/ops/agent/gate.py" ops-agent-records-*/agent.jsonl.ledger >"$RUNNER_TEMP/score.txt"
+          python3 "$GITHUB_WORKSPACE/evals/ops/agent/gate.py" "$MOST_USD" ops-agent-records-{1..6}/agent.jsonl.ledger >"$RUNNER_TEMP/score.txt"
           for f in ops-agent-records-*/agent.jsonl.stopped; do
             if [ -e "$f" ]; then
               { echo "stopped, and so not scored: $f"; jq -r .why "$f"; } >>"$RUNNER_TEMP/score.txt"

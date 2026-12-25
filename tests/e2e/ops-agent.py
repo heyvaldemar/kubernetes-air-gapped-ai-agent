@@ -73,7 +73,7 @@ def only_first(names):
 
 
 def recorded(world, names, prices):
-    price = prices("claude-haiku-5-5")
+    price, _ = prices("claude-haiku-5-5")
     for name in names:
         task = judge.tasks("first")[name]
         print("\n== %s, the agent with a stand-in for its model" % name, flush=True)
@@ -112,8 +112,12 @@ def recorded(world, names, prices):
 
 # --- for a score ----------------------------------------------------------------
 
-def scored(world, model, most, path, names, price, version):
-    ledger = gate.Ledger(path + ".ledger", most, price)
+def scored(world, model, most, path, names, price, version, dear=None):
+    ledger = gate.Ledger(path + ".ledger", most, price, dear)
+    limits = RULES["limits_per_attempt"]
+    need = len(names) * RULES["attempts_per_task"] * ledger.at_most(limits["input_tokens"], limits["output_tokens"])
+    print("%d attempts may cost $%.2f at most by the rules, and this run may spend $%.2f%s" % (
+        len(names) * RULES["attempts_per_task"], need, most, "" if most >= need else ": it may stop before its end, and is then not scored"), flush=True)
     api = gate.Anthropic(gate.Identity(os.path.join(ROOT, "scripts", "frontier.sh")))
     runner = agent_run.Runner(model, api, ledger, RULES)
     who = {"runner": "agent", "model": model, "agent": version["version"], "files": version["set"]}
@@ -145,12 +149,13 @@ def unsealed(transcript):
 
 
 def prices(model):
-    """Dollars per million tokens of input, output, written to the prompt cache and read from it."""
+    """Dollars per million tokens of input, output, written to the prompt cache
+    and read from it, and the same for a request over 100,000 tokens, or None."""
     with open(os.path.join(ROOT, "evals", "pricing.json"), encoding="utf-8") as f:
         p = json.load(f)
     if model not in p["usd_per_mtok"] or model not in p["usd_per_mtok_cache"]:
         raise NotDone("evals/pricing.json has no list price for %s, so no limit in dollars could hold" % model)
-    return (*p["usd_per_mtok"][model], *p["usd_per_mtok_cache"][model])
+    return (*p["usd_per_mtok"][model], *p["usd_per_mtok_cache"][model]), p["usd_per_mtok_over_100k"].get(model)
 
 
 def asked_for(argv):
@@ -168,7 +173,7 @@ def asked_for(argv):
             raise NotDone("a scored run is of frozen tasks and of a frozen agent")
         with open(freeze.AGENT_FROZEN, encoding="utf-8") as f:
             version = json.load(f)["versions"][-1]
-        return lambda world: scored(world, model, float(most), path, names, price, version)
+        return lambda world: scored(world, model, float(most), path, names, price[0], version, price[1])
     raise NotDone(__doc__)
 
 

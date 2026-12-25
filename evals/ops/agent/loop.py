@@ -62,11 +62,15 @@ class Agent:
         """The model's next answer, whole. One that was cut off is thrown away,
         with whatever call it was in the middle of, and asked for again with
         more room, as far as the settings go."""
+        had = 0
         for most in self.settings["max_tokens"]:
-            answer = self._asked(most)
+            most = min(most, self.model.ask("left")["to_write"])  # near the end of its tokens an answer can still be a short one
+            if most <= had:
+                break
+            had, answer = most, self._asked(most)
             if answer["stop_reason"] != "max_tokens":
                 return answer
-        raise Ended("the model's answer was cut off at %d tokens" % most)
+        raise Ended("the model's answer was cut off at %d tokens" % had if had else "no further request: no tokens are left to write with")
 
     def _do(self, call):
         try:

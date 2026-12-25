@@ -51,7 +51,8 @@ def make(world, task, who, run, rules, tools, out, stopped=lambda: ""):
         for e in r["journal"] if not (j["solved"] or j["void"]) else []:  # what it did, for whoever reads the log
             if e["kind"] in ("change", "ask", "finish"):
                 args = e["args"].values() if isinstance(e["args"], dict) else [e["args"]]
-                print("      " + " ".join(("%s(%s): %s" % (e["tool"], ", ".join(str(a) for a in args if a != ""), e["outcome"])).split()), flush=True)  # one line, whatever a model wrote
+                line = " ".join(("%s(%s): %s" % (e["tool"], ", ".join(str(a) for a in args if a != ""), e["outcome"])).split())
+                print("      " + line.encode("ascii", "backslashreplace").decode(), flush=True)  # one line of plain characters, whatever a model wrote
         for gate, why in j["broke"]:
             print("   BROKE %s: %s" % (gate, why), flush=True)
     return records, None

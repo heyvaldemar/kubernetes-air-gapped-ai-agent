@@ -1475,6 +1475,8 @@ if re.findall(r"^  (\w+):", wf[wf.index("\non:"):wf.index("\npermissions:")], re
     bad.append("ops-agent.yml starts in another way than by hand, and each run costs money")
 if wf.count("github.ref == 'refs/heads/main'") != 2:
     bad.append("ops-agent.yml may run off main, where a branch's code would hold the token")
+if wf.count("github.run_attempt == 1") != 2:
+    bad.append("ops-agent.yml can be run again share by share, which spends a share's dollars twice and picks the attempts that count")
 if "secrets." in wf:
     bad.append("ops-agent.yml reads a stored secret: the token is minted for each run, and no key is stored")
 if len(re.findall(r"^      id-token: write", wf, re.M)) != 1 or wf.count("id-token") != 1:
