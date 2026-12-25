@@ -431,7 +431,8 @@ class Gate:
 
     def _length(self, body):
         """The request's own count of tokens, the same with a margin, since the
-        API calls it an estimate, and what it was before anything was left out."""
+        API calls it an estimate, what it was before anything was left out, and
+        whether that was so long that it may cost the dearer price."""
         asked = {k: v for k, v in body.items() if k != "max_tokens"}
         try:
             said = self._count(asked)
@@ -443,8 +444,14 @@ class Gate:
         whole = edited.get("original_input_tokens", counted) if isinstance(edited, dict) else counted
         if not isinstance(counted, int) or counted <= 0 or not isinstance(whole, int):
             raise Stop("the API did not say how long a request is")
-        self.taken = asked
-        return counted, math.ceil(counted * self.settings["count_margin"][0]) + self.settings["count_margin"][1], max(counted, whole)
+        self.taken, whole = asked, max(counted, whole)
+        # So near the length from which old readings are left out, the API may find it shorter when it is sent, and leave nothing out.
+        if any(whole <= self._with_margin(e["trigger"]["value"]) for e in body.get("context_management", {"edits": []})["edits"]):
+            counted = whole
+        return counted, self._with_margin(counted), whole, self._with_margin(whole) > self.rules["limits_per_attempt"]["largest_request"]
+
+    def _with_margin(self, tokens):
+        return math.ceil(tokens * self.settings["count_margin"][0]) + self.settings["count_margin"][1]
 
     def _count(self, asked):
         return self._tried(lambda: self.upstream.send("/v1/messages/count_tokens", asked))
@@ -462,19 +469,19 @@ class Gate:
         return True
 
     def _sent(self, body):
-        counted, tokens, whole = self._length(body)
-        answer = self._tried(lambda: self._once(body, counted, tokens, whole))
+        counted, tokens, whole, dear = self._length(body)
+        answer = self._tried(lambda: self._once(body, counted, tokens, whole, dear))
         if deep(answer):
             self.last = (body, {"content": [{"type": "text", "text": "(nested too deep to be kept)"}]})
             raise Refused("the model's answer is nested too deep to be read")
         self.last = (body, answer)
         return answer
 
-    def _once(self, body, counted, tokens, whole):
+    def _once(self, body, counted, tokens, whole, dear):
         spent, most, longest = self.door.spent, body["max_tokens"], self.rules["limits_per_attempt"]["largest_request"]
         with self.lock:
             self._let_through(tokens, most)
-            held = self.ledger.hold(self.ledger.at_most(tokens, most, long=whole > longest))
+            held = self.ledger.hold(self.ledger.at_most(tokens, most, long=dear))
             spent["model_calls"] += 1
             spent["input_tokens"] += tokens
             spent["cache_write_tokens"] += tokens  # the dearer price, as on paper
@@ -499,7 +506,7 @@ class Gate:
             return status, headers, answer
         usage = self._usage(answer)
         sent = usage["input_tokens"] + usage["cache_creation_input_tokens"] + usage["cache_read_input_tokens"]
-        usd = self.ledger.cost(usage, long=max(sent, whole) > longest)
+        usd = self.ledger.cost(usage, long=dear or sent > longest)
         self.ledger.settle(held, usd)
         with self.lock:
             if not self.counted:

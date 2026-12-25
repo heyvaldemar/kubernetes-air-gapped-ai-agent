@@ -869,6 +869,11 @@ def results(body):
     return [(b["tool_use_id"], b["content"][0]["text"]) for m in body["messages"] for b in m["content"] if b["type"] == "tool_result"]
 
 
+def what_is(body, called):
+    """The tool a result is of."""
+    return next(b["name"] for m in body["messages"] for b in m["content"] if b["type"] == "tool_use" and b["id"] == called)
+
+
 def two_a_token(body):
     """Two characters of an answer a token, about what the lists of a cluster came to in the runs of version 1.0."""
     return 3400 + sum(len(t) for _, t in results(body)) // 2
@@ -909,7 +914,40 @@ case("a conversation of over 100,000 tokens is on paper at the dearer price, tho
      and all(u["usd"] < usd for u, usd in zip(usages, dearer) if u["whole"] <= LIMITS["largest_request"]), usages)
 with open(p.ledger.path, encoding="utf-8") as f:
     held = [d["usd"] for d in map(json.loads, f) if "hold" in d]
-case("and is held at it before it is sent", len(held) == len(usages) and all(h > u["counted"] * DEAR[2] / 1e6 for h, u in zip(held, usages) if u["whole"] > LIMITS["largest_request"]), (held, usages))
+case("and is held at it before it is sent, its answer too", len(held) == len(usages) and all(h > (u["counted"] * DEAR[2] + HOW["max_tokens"][0] * DEAR[1]) / 1e6 for h, u in zip(held, usages) if u["whole"] > LIMITS["largest_request"]), (held, usages))
+
+def at_the_edge(whole):
+    """The last request of an attempt that is this long before anything is left out of it, and 45,000 tokens after."""
+    server = MadeUpServer()
+    server.log = "x" * (STAY // 3)
+    p = Played(*[[LOG]] * 4, [finish()], server=server, length=lambda body: 45000 if "(left out)" in [t for _, t in results(body)] else [4000, 5000, 6000, 7000, whole][len(results(body))])
+    with open(p.ledger.path, encoding="utf-8") as f:
+        return p.runner.transcript[0]["calls"][-1], [d["usd"] for d in map(json.loads, f) if "hold" in d][-1], p
+
+
+last, hold, p = at_the_edge(FROM + 10)
+case("a conversation the API may find too short to leave anything out of is counted and held whole", p.error is None and last["counted"] == FROM + 10 and hold > (FROM + 10) * PRICE[2] / 1e6, (last, hold, p))
+last, hold, p = at_the_edge(FROM + 1000)
+case("control: one that is longer by more than the margin is counted as what is left", p.error is None and last["counted"] == 45000 and hold < FROM * PRICE[2] / 1e6, (last, hold, p))
+for whole, price in ((99500, DEAR), (98000, PRICE)):
+    last, hold, p = at_the_edge(whole)
+    case("a conversation of %d tokens, by an estimate, is on paper at the %s price" % (whole, "dearer" if price is DEAR else "lower"), abs(last["usd"] - (last["input_tokens"] * price[0] + last["output_tokens"] * price[1]
+         + last["cache_creation_input_tokens"] * price[2] + last["cache_read_input_tokens"] * price[3]) / 1e6) < 1e-12 and (hold > 45000 * DEAR[2] / 1e6) == (price is DEAR), (last, hold))
+
+for api, how_it_counts in ((StandIn, "counts"), (Apart, "does not count")):
+    about = ", where the API %s what came of a change among the newest" % how_it_counts
+    server = MadeUpServer()
+    server.log, server.objects["deployment web"]["metadata"]["annotations"]["note"] = "x" * 30000, "x" * 30000
+    p = Played([LOG] * 3, [LOG] * 2, [calls("look", kind="deployments", namespace="shop"), ask, calls("drain", node="worker-9")], [LOG], [LOG], [LOG] * 2, [finish()], server=server, length=two_a_token, api=api)
+    first, end = ([(what_is(b, i), t) for i, t in results(b)] for b in (p.model.read[3], p.model.read[-1]))
+    case("a long list that comes with a person's no and a refused call is read" + about, p.error is None and [n for n, t in first[-3:] if t != "(left out)"] == ["look", "ask_a_person", "drain"] and first[0][1] == "(left out)", first)
+    case("later the list is left out, and the person's answer is not" + about, dict(end)["look"] == "(left out)" and dict(end)["ask_a_person"] == "A person looked at it and did nothing.", end)
+    p = Played([LOG] * 2, [LOG] * 5, (200, {}, {"content": [], "stop_reason": "end_turn", "usage": {"input_tokens": 45000, "output_tokens": 0}}), [finish("not_solved", "unknown")], server=server, length=two_a_token, api=api)
+    case("a model that gave no answer at all has read nothing yet" + about, p.error is None and [b["context_management"]["edits"][0]["keep"]["value"] for b in p.model.requests] == [1, 2, 5, 5], p)
+    server.log = "x" * 70000
+    p = Played([LOG], [LOG], [LOG], [says_no], [ask], [says_no], [LOG], [finish()], server=server, length=two_a_token, api=api)
+    sizes = [sum(len(t) for i, t in results(b) if what_is(b, i) == "read_logs" and t != "(left out)") for b in p.model.read]
+    case("what a person says to changes brings no old reading back" + about, p.error is None and max(sizes[3:]) == 70000 and p.spent["largest_request"] < FROM, (p, sizes))
 p = long_logs([LOG] * 4, [LOG], [finish()])
 case("nothing is left out before the conversation is long", p.error is None and p.model.read == p.model.requests and p.runner.transcript[0]["calls"][-1]["whole"] <= FROM, (p, p.runner.transcript[0]["calls"]))
 p = long_logs([LOG] * 5, [says("I wait.")], [finish()])

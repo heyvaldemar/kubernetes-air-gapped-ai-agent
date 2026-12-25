@@ -56,13 +56,17 @@ class StandIn:
         body = json.loads(json.dumps(body))
         if path == "/v1/messages/count_tokens":
             self.counted += 1
-            if self.no(body):
-                return 400, {}, {"error": {"type": "invalid_request_error", "message": self.no(body)}}
+            no = self._strange_edit(body)
+            if no:
+                self.wrong.append(no)
+            no = no or self.no(body)
+            if no:
+                return 400, {}, {"error": {"type": "invalid_request_error", "message": no}}
             said = {"context_management": {"original_input_tokens": self.length(body)}} if "context_management" in body else {}
             return 200, {}, dict(said, input_tokens=self.length(self.left(body)))
         self.requests.append(body)
         self.read.append(self.left(body))
-        wrong = self._not_added_to(body) or ("" if self.steps else "a request more than answers were written for")
+        wrong = self._not_added_to(body) or self._strange_edit(body) or ("" if self.steps else "a request more than answers were written for")
         if wrong:
             self.wrong.append(wrong)
             return 400, {}, {"error": {"type": "invalid_request_error", "message": wrong}}
@@ -108,6 +112,14 @@ class StandIn:
             if not excepted and b["tool_use_id"] not in counted[-edits[0]["keep"]["value"]:]:
                 b["content"] = [says("(left out)")]
         return body
+
+    def _strange_edit(self, body):
+        """What is not in the API's reference about how old results are to be left out. A name that is no tool's keeps nothing."""
+        for e in body.get("context_management", {"edits": []})["edits"]:
+            if (set(e) != {"type", "trigger", "keep", "exclude_tools"} or e["type"] != "clear_tool_uses_20250919" or e["trigger"]["type"] != "input_tokens" or e["keep"]["type"] != "tool_uses"
+                    or e["trigger"]["value"] < 1 or e["keep"]["value"] < 0 or not set(e["exclude_tools"]) <= {t["name"] for t in body["tools"]}):
+                return "context_management: not as the API's reference has it: %s" % json.dumps(e)
+        return ""
 
     def _not_added_to(self, body):
         """What the API would refuse in this request, coming after the last one."""
