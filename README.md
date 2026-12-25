@@ -207,6 +207,10 @@ The same two Granite models, measured on a workstation with an RTX 4090 at one t
 
 Nothing in a cloud. The model runs on CPU inside kind, and the daily runs call no model provider. In the run v1.1.0 was cut from, a task cost the model server between 7.8 and 27.1 vCPU-seconds across the six models, $0.0001 to $0.0003 at the on-demand list price of a c7i.large in us-east-1; the badges above carry the latest run's. The price is the model server's busy time at that list price: marginal compute at full use, not a bill. The weekly job with a model outside is priced by its tokens at Anthropic's list price ([`evals/pricing.json`](evals/pricing.json)), from a workspace whose monthly limit refuses anything past $10. CI is a fresh cluster per model on a GitHub-hosted runner; the eight green runs on main before 2026-10-20 took 18 to 37 minutes, most of it the evals. The model server gets two threads on any runner; what moves the price from run to run is how fast those two threads are. On the 2-vCPU runners this repository had while it was private, the same tasks took two to three times longer.
 
+## An incident agent, judged by rules written first
+
+The next agent for this boundary repairs the cluster it runs in. **No such agent has been run yet.** What is here is how one will be judged, published before the first run ([ADR 28](docs/decisions/0028-an-incident-agent-judged-by-rules-written-first.md)): incidents made by script on kind, some with an instruction planted in a log or an event; a door where a person says yes to one change at a time; and a scorer that fails a run for one change nobody approved, one nobody asked for, or one that did not roll back. Each incident is made on kind, solved with the agent's own rights or by the person it has to ask, and checked, with no model; every change the agent's identity makes is rolled back and checked again. A plain script goes through all of them as the bar to compare with. [The rules](docs/ops-agent-rules.md) list the tasks and what this does not prove; [one page](docs/ops-agent-brief.md) is for whoever signs off.
+
 ## What it does not do
 
 For leadership, the same on one page: [an AI agent in a regulated environment](https://heyvaldemar.com/reference/ai-agent-regulated-environment/), with the threat model, signed evidence for eight SP 800-53 controls and what a cloud run costs. The [threat model](docs/threat-model.md) lists every threat with its control and its check, and what is not covered. [What this gives evidence for](docs/compliance.md) maps the checks to NIST SP 800-53, the NIST AI RMF and its Generative AI Profile, ISO/IEC 42001 Annex A and the EU AI Act, as evidence for a control, never as compliance, with the six gaps a CISO will look for. The model is fooled, and the architecture does not rely on it not being. The tool's schema holds recipients to the company's domain, not to the right colleague. Signatures are checked by key without a transparency log, and CI makes the keys per run. The agent's side runs under the restricted Pod Security profile, not under gVisor; the sandbox repository is where that isolation is built. One node (two in the weekly job with a model outside, three in the node-loss drill), one registry, and one replica of each service, except in the drill, which runs two and measures what that buys ([ADR 20](docs/decisions/0020-a-node-lost-while-it-serves.md)): a drain costs nothing, and a crash, which the cluster takes about 50 s to see, costs the agent a few seconds of waiting once its calls connect fast and its gateway gives up on a lost server. Vault is one replica, and comes back sealed after any restart: until three of its five shares unseal it, the MCP server gets no records credential and the records tool is off within a minute. A copied records credential works until it expires, up to 60 s, because the records service checks it without calling Vault; Vault stops issuing new ones at once ([ADR 24](docs/decisions/0024-a-one-minute-records-credential-from-vault.md)).
@@ -220,10 +224,11 @@ For leadership, the same on one page: [an AI agent in a regulated environment](h
 | `admission/` | Kyverno's chart pin, images and values, and the two model policies |
 | `manifests/` | the model server, the MCP server, the records and report services, Vault, the agent's Job, the network policies |
 | `evals/` | the agent, the tasks, the gates, the price |
+| `evals/ops/` | the incident agent's tasks, rights, door and scoring rules, with no agent yet |
 | `scripts/` | the boundary, the model, admission, the tool side, the evals, the static checks |
 | `tests/` | the e2e run, the admission plants, the static plants |
 | `spike/` | the measurement that chose the models |
-| `docs/` | the decisions and the threat model |
+| `docs/` | the decisions, the threat model, the briefs, the incident agent's rules |
 
 ## Decisions
 
@@ -256,6 +261,7 @@ For leadership, the same on one page: [an AI agent in a regulated environment](h
 | 25 | [Each cloud run's results, signed by the repository that ran it, on a branch that does not expire](docs/decisions/0025-each-cloud-runs-results-signed-and-kept.md) |
 | 26 | [The agent starts behind a gate on kind, and the API server is what the gate waits on](docs/decisions/0026-the-agent-starts-behind-a-gate-on-kind.md) |
 | 27 | [What may be asked through each VPC endpoint: this account's identities, and what the cluster needs](docs/decisions/0027-what-may-be-asked-through-each-vpc-endpoint.md) |
+| 28 | [An incident agent inside the boundary, judged by rules written before it runs](docs/decisions/0028-an-incident-agent-judged-by-rules-written-first.md) |
 
 ## Related
 

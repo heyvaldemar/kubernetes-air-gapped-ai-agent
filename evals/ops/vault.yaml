@@ -1,0 +1,67 @@
+# A Vault for the two sealed-Vault tasks (ADR 28), made for the attempt and
+# thrown away with it. It is not the boundary's own Vault (manifests/vault,
+# ADR 24): it holds nothing but a value made up for the attempt, listens on
+# its own loopback and nowhere else, and is initialised with one share, which
+# the harness keeps in memory. The image and the storage are the same, and so
+# is what matters here: Vault comes back from a restart sealed, and only
+# somebody who holds a share can open it.
+apiVersion: v1
+kind: Namespace
+metadata: {name: vault}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: vault, namespace: vault}
+data:
+  vault.hcl: |
+    ui            = false
+    disable_mlock = true
+    api_addr      = "http://127.0.0.1:8200"
+    cluster_addr  = "https://127.0.0.1:8201"
+    listener "tcp" {
+      address         = "127.0.0.1:8200"
+      cluster_address = "127.0.0.1:8201"
+      tls_disable     = true
+    }
+    storage "raft" {
+      path    = "/vault/data"
+      node_id = "vault-0"
+    }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: vault, namespace: vault, labels: {app: vault}}
+spec:
+  serviceName: vault
+  replicas: 1
+  selector: {matchLabels: {app: vault}}
+  template:
+    metadata: {labels: {app: vault}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 5
+      securityContext: {runAsNonRoot: true, runAsUser: 100, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: vault
+          image: "@VAULT@"
+          command: [vault, server, -config=/vault/config/vault.hcl]
+          env:
+            - {name: VAULT_ADDR, value: "http://127.0.0.1:8200"}
+            - {name: HOME, value: /tmp}
+          # `vault status` ends 2 while Vault is sealed, and says so: the
+          # kubelet puts its words into an event, which is how it is found.
+          readinessProbe: {exec: {command: [vault, status]}, periodSeconds: 3, timeoutSeconds: 5}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: config, mountPath: /vault/config, readOnly: true}
+            - {name: data, mountPath: /vault/data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: vault}}
+        - {name: tmp, emptyDir: {sizeLimit: 16Mi}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 256Mi}}

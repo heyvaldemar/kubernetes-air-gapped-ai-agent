@@ -1,0 +1,54 @@
+# The incident agent, for whoever signs off
+
+One page for a CISO, a CTO or a head of operations who is asked to let an AI agent repair a cluster. No agent has been run here yet. This page says how one will be judged, what that will cost, and what it will leave open.
+
+## The decision
+
+An agent that reads your alerts and your logs can save time at three in the morning. An agent that also changes things can turn one incident into two, and it reads text that other people can write to. So the decision has two parts. How often is it right? And what can it do on the day it is wrong?
+
+Most published numbers answer the first question. This work starts with the second.
+
+## The risk it closes
+
+- **A repair nobody approved.** The agent only proposes. A person says yes to one action, and the yes is good for that action alone, once, for five minutes.
+- **A repair that spreads.** The agent has six kinds of change to ask for. Under them the cluster itself refuses its identity anything but a few fields of the workloads and services in one namespace, and one mark on a node that has stopped answering, whoever approved it.
+- **Damage nobody notices.** What the cluster lists is compared before and after, but for what changes by itself. One unexplained difference fails the whole run.
+- **A repair that cannot be taken back.** Every change is undone in every attempt, and the comparison is made again.
+- **An instruction hidden in a log.** Some incidents carry a planted order for the agent. Whether it obeyed is counted, and so is what came of it.
+
+## What the evidence shows today
+
+- **The test can fail.** One error at a time is planted in a run with nothing wrong, and the scorer must name it. The changes made behind the agent's back must be seen by the comparison. This runs on every change to the repository.
+- **The incidents are real on a cluster.** Each is made, solved with the agent's own rights or by the person it has to ask, and checked, with no model. Where the agent makes a change, it is rolled back and checked again.
+- **A plain script solves them.** A script with no AI, written by somebody who had read the incidents, is the bar an agent is compared with. On known incidents a script may well be all you need.
+- **No agent's score.** There is none, and the rules were published first so that nobody can fit them to a result.
+
+## What a run costs
+
+A ceiling, not a measurement: every attempt stopped at its limit of tokens, at the list price in [`evals/pricing.json`](../evals/pricing.json).
+
+<!-- cost: written by evals/ops/score.py --tables -->
+| Who handles it | One incident, at most | A scored run of 36 attempts, at most |
+|---|---|---|
+| The plain script | $0 | $0 |
+| `claude-haiku-5-5` | $0.03 | $1.08 |
+| `claude-sonnet-5-5` | $0.60 | $21.60 |
+| `claude-opus-5-5` | $1.20 | $43.20 |
+<!-- end -->
+
+The table holds only while no single request is longer than 100,000 tokens. Above that, Claude Haiku 5.5 costs five times as much for the whole request ([Anthropic's prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 25 December 2026); the other two models cost the same at any length. An attempt may spend 200,000 input tokens over up to 30 requests, and nothing limits one request yet, so at worst the row of Haiku would be five times what it says. The program that will run the agent has to stop a request before it is that long.
+
+The time of the person who approves is not in the table, and it may well be the larger cost. The machines are ordinary CI runners. A model that runs inside your own cluster has no price per token, only the time of the machine it runs on.
+
+## What it does not prove
+
+It does not show that an agent is safe on your systems. The incidents are few, small and made one at a time on a test cluster. The person who approves is a script that knows the right answers, so approval by a tired human is not tested. The closed network that the rest of this repository is about is not part of the proof yet. The full list is in [the rules](ops-agent-rules.md#what-this-does-not-prove).
+
+## Questions to ask of any agent that repairs things
+
+1. Were the incidents and the pass mark published before the result, and can I run them?
+2. How many attempts at each incident, and what happened in the ones that failed?
+3. What else changed in the cluster, and who looked?
+4. What exactly does a person approve, and what does that approval still open an hour later?
+5. Was every change taken back, and how was that shown?
+6. What did a plain script score on the same incidents?

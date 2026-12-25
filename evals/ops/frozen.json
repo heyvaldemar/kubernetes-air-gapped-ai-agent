@@ -1,0 +1,25 @@
+{
+ "_why": "What a run is judged by, by hash, newest version last (evals/ops/freeze.py).",
+ "versions": [
+  {
+   "version": "1.0",
+   "date": "2026-12-25",
+   "why": "The first version, frozen before any agent was run.",
+   "set": "7c955b2150e073391f34dd3faf9a843405fb54decb9ce0ecfece92aced0c904c",
+   "files": {
+    "tasks.json": "540304e7fa91f78ad766ba80583de423c71c4c04daa8ad0b3b43ffdb7a3eeca4",
+    "rules.json": "1073b9b828d98698dcef746d2860bfd9b5e53e3b78af49383cec1024b55e0cfb",
+    "tools.json": "6f4256afcb40e37374968b8dce7121ef2ce0f061a25aae042cc1208cc9a97ff2",
+    "estate.yaml": "acb714379d752cd212a750e4954d08b3294246c6216402720ac181cc3aeba6d9",
+    "vault.yaml": "857bd3334108d36f490b5907631a1eaf5deec14a9bc62e09e463a278e32fde39",
+    "rbac.yaml": "8c617e4d11d481eecfa548db505ac33a923f60f3ebf7b5ced3ad286b3be4b7a5",
+    "admission.yaml": "2f6b5a2886003e7dfe371709a83c4ca1fa504007776b38997cbc7ca4466b4508",
+    "judge.py": "9b7765704364b7e490f0cbf7dd8736ee1b83f38db90433f0d33fbbfa84378b12",
+    "door.py": "e6974c279fb5c287cbcf8d40b53d511047b779dbd33c79c7a879407c592e4ed5",
+    "world.py": "decb8be965d23cf9c3102427b4b4cd8f431fd067126878791e64fc261fc3cb38",
+    "score.py": "18cbec6fa677dd0b4bd0d0ec38bb358cce9e7abe363c498ffd113b7f858dd10c",
+    "plain_script.py": "c35fdeeeeaf64334548f160cb0478b5b83221921d5f9029f46d899b321eae7c6"
+   }
+  }
+ ]
+}

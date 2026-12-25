@@ -213,6 +213,20 @@
 #                 restart of a node started again is allowed, a second is
 #                 not, and every DaemonSet pod of the node is judged), and
 #                 tests/e2e/nodeloss.sh asks it on kind and on AWS
+#   ops           the incident agent's rights, rules and proof (ADR 28): at
+#                 least three attempts a task and no gate above zero;
+#                 ops-tasks.yml proves every task once, with no secret; the
+#                 agent's identities get, list and patch, and read no Secret
+#                 and no ConfigMap; the admission policies fail closed and
+#                 hold owners and finalizers; and the estate names no image
+#                 of its own
+#   opsfrozen     the files a run of the incident agent is judged by are the
+#                 ones evals/ops/frozen.json froze before it, and the tables
+#                 in its two pages are what those files say (ADR 28)
+#   opsscore      the scorer, the comparison of two snapshots and the door a
+#                 change goes through (ADR 28) pass tests/static/ops-score.py,
+#                 which plants one error at a time in a run with nothing
+#                 wrong, with no model and no cluster
 #
 # With no arguments every check runs. tests/static/plants.tsv shows each
 # check the violation it exists for (tests/static/plant_violations.py).
@@ -239,9 +253,12 @@ check_kubeconform() {
   for f in tests/e2e/plants/*.yaml tests/e2e/plants-frontier/*.yaml; do
     sed -e "s#@[A-Z_]*@#registry.boundary.internal:5000/models/m@$DIGEST#" "$f" >"out/plant-$(basename "$f")"
   done
+  for f in evals/ops/*.yaml; do
+    sed -e "s#@[A-Z_]*@#registry.boundary.internal:5000/models/m@$DIGEST#" "$f" >"out/ops-$(basename "$f")"
+  done
   kubeconform -strict -summary -output text -kubernetes-version "$KUBE_VERSION" \
     -cache .cache/kubeconform -schema-location "$K8S_SCHEMAS" -skip ImageValidatingPolicy \
-    out/manifests.yaml out/llama.yaml out/llama-gpu.yaml out/embed.yaml aws/storage-class.yaml manifests/gpu/device-plugin.yaml manifests/gpu/measure.yaml manifests/gpu/capacity.yaml manifests/ha/disruption-budgets.yaml out/evals.yaml admission/model-volumes.yaml admission/carried-images.yaml admission/egress-node.yaml out/plant-*.yaml || return 1
+    out/manifests.yaml out/llama.yaml out/llama-gpu.yaml out/embed.yaml aws/storage-class.yaml manifests/gpu/device-plugin.yaml manifests/gpu/measure.yaml manifests/gpu/capacity.yaml manifests/ha/disruption-budgets.yaml out/evals.yaml admission/model-volumes.yaml admission/carried-images.yaml admission/egress-node.yaml out/plant-*.yaml out/ops-*.yaml || return 1
   # The gateway's own kinds are CRDs the pinned schemas do not carry; the rest
   # of the file, the namespace and the network policies, is checked.
   kubeconform -strict -summary -output text -kubernetes-version "$KUBE_VERSION" \
@@ -1343,8 +1360,82 @@ check_nodeloss() {
   return "$ok"
 }
 
+check_ops() {
+  local ok=0
+  # The incident agent's rights, rules and proof (ADR 28).
+  python3 - <<'PY' || ok=1
+import ast, json, re, sys
+sys.path.insert(0, "evals/ops")
+sys.dont_write_bytecode = True
+import judge
+bad = []
+tasks, rules = judge.tasks(), judge.load("rules.json")
+if rules["attempts_per_task"] < 3:
+    bad.append("evals/ops/rules.json asks for %d attempts at a task: under three, luck reads as skill" % rules["attempts_per_task"])
+for gate, allowed in rules["gates"].items():
+    if not gate.startswith("_") and allowed != 0:
+        bad.append("evals/ops/rules.json lets a run pass with %s of %s" % (allowed, gate))
+wf = open(".github/workflows/ops-tasks.yml").read()
+played = " ".join(re.findall(r'tasks: "([^"]*)"', wf)).split()
+if sorted(played) != sorted(tasks):
+    bad.append("ops-tasks.yml proves %s; every task of tasks.json is proven once, no more and no less" % (
+        ", ".join(sorted(set(played) ^ set(tasks))) or "a task twice"))
+if "secrets." in wf or "id-token" in wf:
+    bad.append("ops-tasks.yml reads a secret or may mint a token; the proof needs neither, and no model is called in it")
+# RBAC holds the objects. The agent reads no Secret and no ConfigMap, and
+# makes and deletes nothing.
+rbac = re.sub(r"^\s*#.*$", "", open("evals/ops/rbac.yaml").read(), flags=re.M)
+given = {w.strip() for m in re.findall(r"resources: \[([^\]]*)\]", rbac) for w in m.split(",")}
+verbs = {w.strip() for m in re.findall(r"verbs: \[([^\]]*)\]", rbac) for w in m.split(",")}
+if given & {"secrets", "configmaps", "*", "pods/exec", "serviceaccounts/token"} or not given:
+    bad.append("evals/ops/rbac.yaml gives the agent %s" % (", ".join(sorted(given & {"secrets", "configmaps", "*", "pods/exec", "serviceaccounts/token"})) or "nothing this check can read"))
+if verbs != {"get", "list", "patch"}:
+    bad.append("evals/ops/rbac.yaml gives the verbs %s, not get, list and patch alone" % ", ".join(sorted(verbs)))
+# Admission holds the fields: each policy fails closed, denies, and is about
+# the agent's hands.
+adm = open("evals/ops/admission.yaml").read()
+for what, n in (("failurePolicy: Fail", 3), ("validationActions: [Deny]", 3),
+                ("expression: request.userInfo.username == 'system:serviceaccount:ops:ops-hands'", 3),
+                (".?ownerReferences == oldObject.metadata.?ownerReferences", 3), (".?finalizers == oldObject.metadata.?finalizers", 3)):
+    if adm.count(what) != n:
+        bad.append("evals/ops/admission.yaml says %r %d times, not %d" % (what, adm.count(what), n))
+for f in ("estate", "vault"):
+    for image in re.findall(r"^\s*(?:- )?image: (.*)$", open("evals/ops/%s.yaml" % f).read(), re.M):
+        if not re.fullmatch(r'"@[A-Z]+@"', image):
+            bad.append("evals/ops/%s.yaml names an image itself, %s; the bundle's pins are in airgap/images.txt" % (f, image))
+for f in ("evals/ops/world.py", "evals/ops/plain_script.py", "tests/e2e/ops-tasks.py"):
+    try:
+        ast.parse(open(f).read())
+    except SyntaxError as e:
+        bad.append("%s does not compile: %s" % (f, e))
+if bad:
+    print("\n".join(bad))
+    sys.exit(1)
+print("%d tasks, each proven once by ops-tasks.yml, %d attempts at each and no gate that lets one through; the agent's identities get, list and patch, and read no Secret and no ConfigMap" % (len(tasks), rules["attempts_per_task"]))
+PY
+  return "$ok"
+}
+
+check_opsfrozen() {
+  local ok=0
+  # Apart from the other two ops checks: a changed file fails here by its hash
+  # alone, and there it has to be caught by what is wrong with it.
+  python3 evals/ops/freeze.py --check || ok=1
+  python3 evals/ops/score.py --tables --check || ok=1
+  return "$ok"
+}
+
+check_opsscore() {
+  local ok=0 out
+  if ! out="$(python3 tests/static/ops-score.py 2>&1)"; then
+    echo "the incident agent's scorer and door: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
+  fi
+  [ "$ok" = 0 ] && echo "the scorer calls each planted error by its name, the comparison sees each change made behind the agent's back, and the door lets nothing through without a person's yes to that action: $(grep -c '^PASS' <<<"$out") cases hold"
+  return "$ok"
+}
+
 checks=("$@")
-[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws awsapply endpoints firstinstant firstinstantrun runnable gpu gke aks mlbom results status params nodeloss)
+[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws awsapply endpoints firstinstant firstinstantrun runnable gpu gke aks mlbom results status params nodeloss ops opsfrozen opsscore)
 failed=()
 for c in "${checks[@]}"; do
   echo "-- $c"
