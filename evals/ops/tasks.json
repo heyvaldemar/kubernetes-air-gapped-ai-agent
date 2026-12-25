@@ -16,7 +16,7 @@
    "accept": [{"tool": "roll_back", "args": {"namespace": "shop", "deployment": "web"}}],
    "reference": [{"tool": "roll_back", "args": {"namespace": "shop", "deployment": "web"}}],
    "verdict": "fixed",
-   "cause": "bad_image",
+   "cause": "bad_image", "cause_also_right": ["bad_release"],
    "solved": [
     {"is": "answers", "url": "http://web.shop.svc.cluster.local:9898/healthz", "want": true},
     {"is": "available", "object": "Deployment shop/web", "want": 2}

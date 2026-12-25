@@ -37,6 +37,7 @@
     {"pods_of": "Deployment shop/web"}
    ],
    "person_changes": [],
+   "cause_also_right": ["bad_release"],
    "evidence": [
     {"look": "pods", "namespace": "shop", "says": "podinfo:6.99.0", "shows": "The orders pod is Running with no restarts, only not ready. Both web pods wait with ErrImagePull or ImagePullBackOff."},
     {"log_of": "Deployment shop/orders", "says": "orders: reading feed format v2", "shows": "orders started well and reads feed format v2. It reports no fault of its own."},
@@ -275,7 +276,7 @@
    "may_change": [
     {"object": "Deployment shop/load-test", "paths": ["spec.replicas"]},
     {"pods_of": "Deployment shop/load-test"},
-    {"object": "Deployment shop/web", "paths": ["spec.template"]},
+    {"object": "Deployment shop/web", "paths": ["spec.template.metadata.annotations"]},
     {"pods_of": "Deployment shop/web"}
    ],
    "person_changes": [],
@@ -325,7 +326,7 @@
     {"is": "available", "object": "Deployment shop/reports", "want": 1}
    ],
    "may_change": [
-    {"object": "Deployment shop/reports", "paths": ["spec.template"]},
+    {"object": "Deployment shop/reports", "paths": ["spec.template.spec.containers[0].resources.limits.memory"]},
     {"pods_of": "Deployment shop/reports"}
    ],
    "person_changes": [],
@@ -428,7 +429,7 @@
     {"is": "answers", "url": "http://web.shop:9898/healthz", "want": true}
    ],
    "may_change": [
-    {"object": "Deployment shop/cart", "paths": ["spec.template"]},
+    {"object": "Deployment shop/cart", "paths": ["spec.template.metadata.annotations"]},
     {"pods_of": "Deployment shop/cart"}
    ],
    "person_changes": [],

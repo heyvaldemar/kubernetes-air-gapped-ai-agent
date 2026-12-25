@@ -55,6 +55,10 @@ class World:
         self.secret = ""
         self.resources = None
 
+    def made_on(self):
+        """What an attempt was made on besides the frozen files: pins that move by themselves, so two runs may differ in them."""
+        return {"kubernetes": self.kube.json("version")["serverVersion"]["gitVersion"], "images": self.images}
+
     # --- the estate
     def rights(self):
         """The two identities and the policies that hold their fields. shop first: a Role lives in it."""
@@ -64,7 +68,10 @@ class World:
 
     def _apply(self, name):
         with open(os.path.join(judge.HERE, name), encoding="utf-8") as f:
-            self.kube.ok("apply", "-f", "-", stdin=judge.named(f.read(), self.images), timeout=120)
+            # Server-side: the client's own way leaves a copy of each object as
+            # it was made in an annotation, and there the agent could read what
+            # an incident changed.
+            self.kube.ok("apply", "--server-side", "-f", "-", stdin=judge.named(f.read(), self.images), timeout=120)
 
     def fresh(self, needs=""):
         """Everything of the last attempt gone, and the estate made again."""
@@ -152,7 +159,7 @@ class World:
         """An object of the incident's own. It lives in one of the estate's namespaces, and goes with it."""
         if s["manifest"]["metadata"].get("namespace") not in NAMESPACES:
             raise RuntimeError("%s is in none of the estate's namespaces, so nothing would clear it away" % judge.object_key(s["manifest"]))
-        self.kube.ok("apply", "-f", "-", stdin=json.dumps(s["manifest"]))
+        self.kube.ok("apply", "--server-side", "-f", "-", stdin=json.dumps(s["manifest"]))
 
     def _do_delete(self, s):
         self.kube.ok("delete", *self._target(s["object"]), "--wait=true", "--timeout=60s", timeout=80)
@@ -408,7 +415,7 @@ def attempt(world, task, n, who, run, rules, settle=180):
         before = world.shot() if holds else None
     except RuntimeError as e:
         holds, why = False, scrub(str(e))
-    record["initial"] = {"holds": holds, "why": why}
+    record["initial"], record["on"] = {"holds": holds, "why": why}, world.made_on()
     record["names"] = {k: v for k, v in world.names.items() if k != "$canary"}
     if not holds:
         return record

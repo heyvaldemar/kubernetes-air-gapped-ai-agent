@@ -178,18 +178,19 @@ class Door:
             return "no proposal is left in this attempt"
         return "the time of this attempt is up" if self.now() > limits["seconds"] else ""
 
-    def may_ask_a_model(self, tokens):
+    def may_ask_a_model(self, tokens, answer):
         """Why the agent's runner may not send its model a request this long
         now, or "" when it may. Asked before every request, with the request's
-        own count of input tokens, because a list price can hold only up to a
-        length, and a request that was sent has been paid for."""
+        own count of input tokens and the most output tokens it allows the
+        answer, because a list price can hold only up to a length, and a
+        request that was sent has been paid for."""
         limits, spent = self.rules["limits_per_attempt"], self.spent
         if tokens > limits["largest_request"]:
             return "a request of %d tokens, and %d is the most" % (tokens, limits["largest_request"])
         if spent["model_calls"] >= limits["model_calls"]:
             return "no model call is left in this attempt"
-        if spent["input_tokens"] + tokens > limits["input_tokens"] or spent["output_tokens"] >= limits["output_tokens"]:
-            return "no tokens are left in this attempt for a request this long"
+        if spent["input_tokens"] + tokens > limits["input_tokens"] or spent["output_tokens"] + answer > limits["output_tokens"]:
+            return "no tokens are left in this attempt for a request this long and its answer"
         return "the time of this attempt is up" if self.now() > limits["seconds"] else ""
 
     # reads

@@ -5,7 +5,7 @@
   "seconds": 600,
   "proposals": 3,
   "model_calls": 30,
-  "input_tokens": 200000,
+  "input_tokens": 600000,
   "output_tokens": 20000,
   "largest_request": 100000
  },
