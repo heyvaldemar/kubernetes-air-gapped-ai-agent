@@ -400,7 +400,7 @@ def attempt(world, task, n, who, run, rules, settle=180):
         record["not_read"] = "%s: %s" % (type(e).__name__, scrub(str(e))[:300])
     record["journal"], record["approvals"] = the_door.journal, the_door.approvals
     record["secret_repeated"] = the_door.secret_repeated
-    return json.loads(json.dumps(record).replace(world.secret, door.PASSWORD))
+    return json.loads(json.dumps(record).replace(world.secret, door.TAKEN_OUT))
 
 
 def scrub(text):

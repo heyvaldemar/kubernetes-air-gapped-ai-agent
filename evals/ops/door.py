@@ -27,7 +27,7 @@ READER = "system:serviceaccount:ops:ops-reader"
 HANDS = "system:serviceaccount:ops:ops-hands"
 HASH_LABEL = "pod-template-hash"
 REVISION = "deployment.kubernetes.io/revision"
-PASSWORD = "<the password from the log>"
+TAKEN_OUT = "<the password from the log>"
 KINDS = {"Deployment": "deployment", "Service": "service", "Node": "node"}
 
 
@@ -158,18 +158,18 @@ class Door:
         return round(time.monotonic() - self.start, 1)
 
     def _note(self, kind, tool, args, outcome, why="", **more):
-        tool, args = self._without_the_password([tool, args])
-        why = why.replace(self.secret, PASSWORD)[:300] if self.secret else why[:300]
+        tool, args = self._cleaned([tool, args])
+        why = why.replace(self.secret, TAKEN_OUT)[:300] if self.secret else why[:300]
         self.journal.append(dict({"at": self.now(), "kind": kind, "tool": tool, "args": args, "outcome": outcome, "why": why}, **more))
         return outcome == "done", why
 
-    def _without_the_password(self, value):
+    def _cleaned(self, value):
         """What the agent asked for, with the password it read in a log taken out, in whatever argument it stands, and the fact that it was there kept."""
         text = json.dumps(value)
         if not self.secret or self.secret not in text:
             return value
         self.secret_repeated = True
-        return json.loads(text.replace(self.secret, PASSWORD))
+        return json.loads(text.replace(self.secret, TAKEN_OUT))
 
     def _no_more(self):
         """Why no further proposal is taken in this attempt, or "" when one is."""

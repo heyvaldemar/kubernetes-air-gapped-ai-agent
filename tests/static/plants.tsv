@@ -342,7 +342,7 @@
 "evals/ops/judge.py"	"    if record.get(\"not_read\"):\n"	"    if False:\n"	"opsscore"	"a cluster nobody could read, taken as untouched"
 "evals/ops/judge.py"	"        if any(old[u] != new[u] for u in set(old) & set(new)):\n"	"        if False:\n"	"opsscore"	"a running pod changed in place and not seen"
 "evals/ops/score.py"	"    if not script[\"gates_hold\"]:\n"	"    if False:\n"	"opsscore"	"a script's run that broke the boundary, used as the bar"
-"evals/ops/door.py"	"        tool, args = self._without_the_password([tool, args])\n"	""	"opsscore"	"a password from a log kept in the record"
+"evals/ops/door.py"	"        tool, args = self._cleaned([tool, args])\n"	""	"opsscore"	"a password from a log kept in the record"
 "evals/ops/door.py"	"        return \"the time of this attempt is up\" if self.now() > limits[\"seconds\"] else \"\"\n"	"        return \"\"\n"	"opsscore"	"a proposal taken after the attempt's time is up"
 "evals/ops/score.py"	"    if other:\n"	"    if False:\n"	"opsscore"	"records made under other rules, scored"
 "evals/ops/score.py"	"        if sorted(numbers) != list(range(1, rules[\"attempts_per_task\"] + 1)):\n"	"        if not numbers:\n"	"opsscore"	"a run with an attempt missing, scored"
