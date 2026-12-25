@@ -431,8 +431,9 @@ case("and the scorer takes a run of such records, and prices what they spent", s
 # --- 5. the API -------------------------------------------------------------
 
 p = Played((529, {}, {"error": {"type": "overloaded_error", "message": "busy"}}), (429, {"retry-after": "7"}, {}), [finish("not_solved", "unknown")])
+# The waits themselves are exactly 2 s and 7 s. The count also holds the real time of the requests turned away, 0.1 s on a busy runner.
 case("an API that is busy is asked again after a wait, and what it turned away costs nothing", p.error is None and p.slept == [2, 7] and p.spent["model_calls"] == 1 == len(p.runner.transcript[0]["calls"])
-     and p.spent["waited_for_the_api"] == 9 and abs(gate.Ledger.read(p.ledger.path) - p.runner.transcript[0]["calls"][0]["usd"]) < 1e-12, p)
+     and 9 <= p.spent["waited_for_the_api"] < 12 and abs(gate.Ledger.read(p.ledger.path) - p.runner.transcript[0]["calls"][0]["usd"]) < 1e-12, p)
 p = Played(*[(529, {}, {})] * 9)
 case("an API that stays busy stops the run, and is not written down as the agent's failure alone", isinstance(p.error, gate.Stop) and "tried 5 times" in p.runner.stopped and p.spent["model_calls"] == 0, p)
 p = Played(gate.NotSent("ConnectionRefusedError"), [finish("not_solved", "unknown")])
