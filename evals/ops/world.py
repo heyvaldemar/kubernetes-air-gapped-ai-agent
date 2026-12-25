@@ -15,6 +15,7 @@ import subprocess
 import time
 
 import door
+import freeze
 import judge
 
 ROOT = os.path.dirname(os.path.dirname(judge.HERE))
@@ -324,7 +325,7 @@ def begin(world, task):
 
 def attempt(world, task, n, who, run, rules, settle=180):
     """One attempt, from the alert to the rollback, as its record. run(door, alert) is whoever handles it."""
-    record = {"set": judge.load("frozen.json")["versions"][-1]["set"], "who": who, "task": task["id"], "attempt": n,
+    record = {"set": freeze.now()[1], "who": who, "task": task["id"], "attempt": n,
               "initial": {"holds": False, "why": ""}, "names": {}, "on_lost": [], "journal": [], "approvals": [],
               "solved": [], "changed": [], "rollback": {"left": []}, "secret_repeated": False, "spent": {"seconds": 0}}
     try:

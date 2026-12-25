@@ -6,15 +6,15 @@
 # (airgap/images.txt), filled in by name, so there is one pin of each.
 apiVersion: v1
 kind: Namespace
-metadata: {name: shop}
+metadata: {name: shop, labels: {pod-security.kubernetes.io/enforce: restricted}}
 ---
 apiVersion: v1
 kind: Namespace
-metadata: {name: billing}
+metadata: {name: billing, labels: {pod-security.kubernetes.io/enforce: restricted}}
 ---
 apiVersion: v1
 kind: Namespace
-metadata: {name: front}
+metadata: {name: front, labels: {pod-security.kubernetes.io/enforce: restricted}}
 ---
 apiVersion: v1
 kind: ResourceQuota

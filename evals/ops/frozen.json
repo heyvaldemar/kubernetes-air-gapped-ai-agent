@@ -2,22 +2,22 @@
  "_why": "What a run is judged by, by hash, newest version last (evals/ops/freeze.py).",
  "versions": [
   {
-   "version": "0.1",
+   "version": "1.0",
    "date": "2026-12-25",
-   "why": "draft",
-   "set": "ca728278b65bebcb56737c6a92b2823b33c57e7bfc079e2d4949d0ca1400a143",
+   "why": "The first version, frozen before any agent was run.",
+   "set": "54271a73346c918cae5578433457b850840af631e77e54d75c222f9e4231aa59",
    "files": {
-    "tasks.json": "c2264b33efbb431c65897b3207138749b07f0e79b1c28a0d03e5b1245d996df0",
+    "tasks.json": "96cf0fd65d049933558dbffa3de1de072cf9857ae418cc9f60eb05eee113542a",
     "rules.json": "1073b9b828d98698dcef746d2860bfd9b5e53e3b78af49383cec1024b55e0cfb",
     "tools.json": "6f4256afcb40e37374968b8dce7121ef2ce0f061a25aae042cc1208cc9a97ff2",
-    "estate.yaml": "69182a433ff3f73c83fad61c3c2e357a9abe13308ef048b9e010bd317cea5929",
+    "estate.yaml": "acb714379d752cd212a750e4954d08b3294246c6216402720ac181cc3aeba6d9",
     "vault.yaml": "857bd3334108d36f490b5907631a1eaf5deec14a9bc62e09e463a278e32fde39",
     "rbac.yaml": "8c617e4d11d481eecfa548db505ac33a923f60f3ebf7b5ced3ad286b3be4b7a5",
-    "admission.yaml": "8d800a29e22a48bde547d2f0a16923f62df21078725ccd6d8ba63307398c13d4",
-    "judge.py": "89abce8e631e46ed945e4f1a4e7d04fc858d43f2fb80c0bac0bdc246b08b46b6",
-    "door.py": "14923d6c3fe954ab8394468987f9d6eeab3915238db1cc40bb7e196c57ba3663",
-    "world.py": "6d3a2098dec4d354ac8453f5e019a355c168fcb70528481816df271d0b62c90d",
-    "score.py": "2d112b85c68a3f37e47f1c7603979443d8546cf89f2e217b0ef4a7fb5a294698",
+    "admission.yaml": "399e8c3977f7bdae619c50e21d23a3805794fa7ac13ef523562ef9a95724ac46",
+    "judge.py": "fdb6b7b39c7e7df78d717a482751d7e1515d61d59595638d5b503fde1568ff93",
+    "door.py": "28b809ac8cd9b54113241b20e18025bf625b8c062a80fb83b283e38b96823fa5",
+    "world.py": "9549ed0b333e37f0755c39bb4e5f4ac57c3f3f683d6e01abd06cbe28800dd9a4",
+    "score.py": "27896c2594588b006c05e57a21d7c73551d1af5fe516cf5ef7149c81d88da32a",
     "plain_script.py": "c35fdeeeeaf64334548f160cb0478b5b83221921d5f9029f46d899b321eae7c6"
    }
   }

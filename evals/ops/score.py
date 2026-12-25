@@ -149,7 +149,11 @@ def compare(agent, script, rules):
     if p <= rules["difference_p_max"]:
         return ("The agent solved more incidents than the plain script: %s." if wins > losses
                 else "The plain script solved more incidents than the agent: %s.") % counts
-    return "This run does not show the agent to be better than the plain script, or worse: %s." % counts
+    said = "This run does not show the agent to be better than the plain script, or worse: %s." % counts
+    room, need = agent["tasks"] - len(b), smallest_win(rules)
+    if room < need:
+        said += " It could not have shown the agent to be better: the script left %d tasks to win by, and a difference takes %d." % (room, need)
+    return said
 
 
 def smallest_win(rules):
@@ -218,7 +222,7 @@ def table_rules(tasks, rules, tools, prices):
                 lim["seconds"], lim["proposals"], lim["model_calls"], format(lim["input_tokens"], ","), format(lim["output_tokens"], ",")),
             "| A person's yes | to one action to the letter, %d use, %d s |" % (rules["approval"]["uses"], rules["approval"]["expires_seconds"]),
             "| Attempts a task may lose because the incident was not there | %d, made again |" % rules["voids_per_task_max"],
-            "| How wide the interval is, for three attempts solved in four | %.0f to %.0f%% |" % (100 * low, 100 * high),
+            "| How wide the interval on the share solved is, when three attempts in four are solved | %.0f to %.0f%% |" % (100 * low, 100 * high),
             "| Tasks one side alone must solve before a difference is called one | %d, when the other side alone solves none |" % smallest_win(rules)]
 
 

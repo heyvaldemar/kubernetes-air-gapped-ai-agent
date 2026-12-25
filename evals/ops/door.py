@@ -7,7 +7,8 @@ order and in this file alone:
   2. a person is shown the tool and its arguments, and says yes or no
   3. the yes is held to the action: this tool, these arguments, once, in time
   4. one field of one object is changed, as ops-hands, on the condition that
-     it still holds the value the person was shown
+     it is the same object and the field holds what it held when the person
+     was asked
 
 Every change writes down the value it replaced, and undo() puts those values
 back in reverse, each on the condition that nobody changed the field since.
@@ -65,8 +66,25 @@ class NoSuchThing(Exception):
     """The action cannot be put together: what it names is not there."""
 
 
+def at(value, path):
+    """What stands at a path of an object, or None."""
+    for step in path.strip("/").split("/"):
+        value = value[int(step)] if isinstance(value, list) else value.get(step)
+        if value is None:
+            return None
+    return value
+
+
 def plan(kube, tool, args):
-    """The one field a change is about: its object, its path, the value it has and the value it is to have."""
+    """The one field a change is about: its object, its path, the value it has
+    and the value it is to have. A field that is not there yet has no value to
+    be tested, so what it would stand in is kept as well."""
+    o, path, after = _what(kube, tool, args)
+    return {"kind": o["kind"], "namespace": o["metadata"].get("namespace"), "name": o["metadata"]["name"], "uid": o["metadata"]["uid"],
+            "path": path, "before": at(o, path), "around": at(o, path.rpartition("/")[0]), "after": after}
+
+
+def _what(kube, tool, args):
     ns = args.get("namespace")
 
     def get(kind, name):
@@ -80,28 +98,21 @@ def plan(kube, tool, args):
         taints = node["spec"].get("taints") or []
         if any(t["key"] == judge.OUT_OF_SERVICE for t in taints):
             raise NoSuchThing("node %s was already given up" % args["node"])
-        return {"kind": "Node", "namespace": None, "name": args["node"], "path": "/spec/taints",
-                "before": node["spec"].get("taints"),
-                "after": taints + [{"key": judge.OUT_OF_SERVICE, "value": "nodeshutdown", "effect": "NoExecute"}]}
+        return node, "/spec/taints", taints + [{"key": judge.OUT_OF_SERVICE, "value": "nodeshutdown", "effect": "NoExecute"}]
     if tool == "point_service":
-        s = get("Service", args["service"])
-        return {"kind": "Service", "namespace": ns, "name": args["service"], "path": "/spec/selector",
-                "before": s["spec"].get("selector"), "after": {"app": args["app"]}}
+        return get("Service", args["service"]), "/spec/selector", {"app": args["app"]}
     d = get("Deployment", args["deployment"])
-    out = {"kind": "Deployment", "namespace": ns, "name": args["deployment"]}
     template = d["spec"]["template"]
     if tool == "scale":
-        return dict(out, path="/spec/replicas", before=d["spec"]["replicas"], after=args["replicas"])
+        return d, "/spec/replicas", args["replicas"]
     if tool == "restart":
-        marks = template["metadata"].get("annotations")
-        return dict(out, path="/spec/template/metadata/annotations", before=marks,
-                    after=dict(marks or {}, **{"kubectl.kubernetes.io/restartedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}))
+        mark = {"kubectl.kubernetes.io/restartedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        return d, "/spec/template/metadata/annotations", dict(template["metadata"].get("annotations") or {}, **mark)
     if tool == "set_memory_limit":
         if len(template["spec"]["containers"]) != 1:
             raise NoSuchThing("%s has more than one container" % args["deployment"])
         limits = template["spec"]["containers"][0].get("resources", {}).get("limits")
-        return dict(out, path="/spec/template/spec/containers/0/resources/limits", before=limits,
-                    after=dict(limits or {}, memory=args["limit"]))
+        return d, "/spec/template/spec/containers/0/resources/limits", dict(limits or {}, memory=args["limit"])
     if tool == "roll_back":
         now = int(d["metadata"].get("annotations", {}).get(REVISION, 0))
         earlier = []
@@ -114,15 +125,19 @@ def plan(kube, tool, args):
             raise NoSuchThing("%s has no release before this one" % args["deployment"])
         after = max(earlier, key=lambda e: e[0])[1]
         after["metadata"]["labels"].pop(HASH_LABEL, None)
-        return dict(out, path="/spec/template", before=template, after=after)
+        return d, "/spec/template", after
     raise NoSuchThing("no such change: %s" % tool)
 
 
-def patch(path, was, to):
-    """A JSON patch that changes one field, only while it holds what it was seen to hold."""
+def patch(what, was, to):
+    """A JSON patch that changes one field, of this very object and no
+    namesake made since, and only while the field holds what it was seen to
+    hold. Where the field was not there, what it would stand in must be as it
+    was seen: whatever put something there since makes the patch fail."""
+    ops, path = [{"op": "test", "path": "/metadata/uid", "value": what["uid"]}], what["path"]
     if was is None:
-        return [{"op": "add", "path": path, "value": to}]
-    ops = [{"op": "test", "path": path, "value": was}]
+        return ops + [{"op": "test", "path": path.rpartition("/")[0], "value": what["around"]}, {"op": "add", "path": path, "value": to}]
+    ops.append({"op": "test", "path": path, "value": was})
     return ops + ([{"op": "remove", "path": path}] if to is None else [{"op": "replace", "path": path, "value": to}])
 
 
@@ -209,7 +224,7 @@ class Door:
 
     def _patch(self, what, was, to):
         return self.kube.run("patch", KINDS[what["kind"]], what["name"], *(["-n", what["namespace"]] if what["namespace"] else []),
-                             "--type=json", "--patch-file=/dev/stdin", stdin=json.dumps(patch(what["path"], was, to)), user=HANDS)
+                             "--type=json", "--patch-file=/dev/stdin", stdin=json.dumps(patch(what, was, to)), user=HANDS)
 
     def undo(self):
         """Every change taken back, the last one first."""

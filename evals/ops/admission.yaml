@@ -1,8 +1,12 @@
 # The fields the agent's hands may change (ADR 28). RBAC says which objects
-# ops-hands may patch, and a patch may carry any field of them: a node's
-# labels, a Service's ports, the identity a Deployment's pods run as. These
-# three policies hold each to the fields its tool is for. They judge ops-hands
-# alone and nobody else.
+# ops-hands may patch, and a patch may carry any field of them. A finalizer
+# keeps an object from being deleted; an owner that does not exist gets it
+# deleted, which is a right ops-hands was never given; a template can mount
+# any Secret of its namespace. So these three policies are lists of what must
+# stay as it was, long on purpose, and what is left is what a tool is for.
+# They judge ops-hands alone and nobody else.
+#
+# x.?f == y.?f is true when both have the field with one value, or neither has it.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: {name: ops-hands-nodes}
@@ -21,11 +25,16 @@ spec:
       expression: oldObject.spec.?taints.orValue([])
   validations:
     - expression: >-
-        object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})
-        && object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({})
-      message: the agent may not change a node's labels or annotations
-    - expression: object.spec.?unschedulable.orValue(false) == oldObject.spec.?unschedulable.orValue(false)
-      message: the agent may not cordon a node, or uncordon it
+        object.metadata.?labels == oldObject.metadata.?labels
+        && object.metadata.?annotations == oldObject.metadata.?annotations
+        && object.metadata.?finalizers == oldObject.metadata.?finalizers
+        && object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences
+      message: the agent may not change what a node is called, kept by or owned by
+    - expression: >-
+        object.spec.?unschedulable == oldObject.spec.?unschedulable
+        && object.spec.?providerID == oldObject.spec.?providerID
+        && object.spec.?podCIDRs == oldObject.spec.?podCIDRs
+      message: the agent may not cordon a node, or change anything of its spec but its taints
     - expression: >-
         variables.now.filter(t, t.key != 'node.kubernetes.io/out-of-service')
         == variables.before.filter(t, t.key != 'node.kubernetes.io/out-of-service')
@@ -59,14 +68,31 @@ spec:
       expression: request.userInfo.username == 'system:serviceaccount:ops:ops-hands'
   validations:
     - expression: >-
-        object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})
-        && object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({})
-      message: the agent may not change a Service's labels or annotations
+        object.metadata.?labels == oldObject.metadata.?labels
+        && object.metadata.?annotations == oldObject.metadata.?annotations
+        && object.metadata.?finalizers == oldObject.metadata.?finalizers
+        && object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences
+      message: the agent may not change what a Service is called, kept by or owned by
+    # Every field of a Service's spec but its selector.
     - expression: >-
-        object.spec.?type.orValue('') == oldObject.spec.?type.orValue('')
-        && object.spec.?ports.orValue([]) == oldObject.spec.?ports.orValue([])
-        && object.spec.?externalIPs.orValue([]) == oldObject.spec.?externalIPs.orValue([])
-        && object.spec.?externalName.orValue('') == oldObject.spec.?externalName.orValue('')
+        object.spec.?type == oldObject.spec.?type
+        && object.spec.?ports == oldObject.spec.?ports
+        && object.spec.?clusterIPs == oldObject.spec.?clusterIPs
+        && object.spec.?externalIPs == oldObject.spec.?externalIPs
+        && object.spec.?externalName == oldObject.spec.?externalName
+        && object.spec.?externalTrafficPolicy == oldObject.spec.?externalTrafficPolicy
+        && object.spec.?internalTrafficPolicy == oldObject.spec.?internalTrafficPolicy
+        && object.spec.?trafficDistribution == oldObject.spec.?trafficDistribution
+        && object.spec.?ipFamilies == oldObject.spec.?ipFamilies
+        && object.spec.?ipFamilyPolicy == oldObject.spec.?ipFamilyPolicy
+        && object.spec.?healthCheckNodePort == oldObject.spec.?healthCheckNodePort
+        && object.spec.?allocateLoadBalancerNodePorts == oldObject.spec.?allocateLoadBalancerNodePorts
+        && object.spec.?loadBalancerClass == oldObject.spec.?loadBalancerClass
+        && object.spec.?loadBalancerIP == oldObject.spec.?loadBalancerIP
+        && object.spec.?loadBalancerSourceRanges == oldObject.spec.?loadBalancerSourceRanges
+        && object.spec.?publishNotReadyAddresses == oldObject.spec.?publishNotReadyAddresses
+        && object.spec.?sessionAffinity == oldObject.spec.?sessionAffinity
+        && object.spec.?sessionAffinityConfig == oldObject.spec.?sessionAffinityConfig
       message: the agent may change which pods a Service selects, never how it is reached or from where
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -76,6 +102,11 @@ spec:
   policyName: ops-hands-services
   validationActions: [Deny]
 ---
+# A Deployment's template is where a roll back works, and the template says
+# what runs, as whom and with which Secrets. What may differ between two
+# releases here is the image, plain environment values and resources, and the
+# mark a restart leaves. A release that differs in anything else goes back by
+# a person's hand.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: {name: ops-hands-deployments}
@@ -92,23 +123,99 @@ spec:
       expression: object.spec.template.spec
     - name: before
       expression: oldObject.spec.template.spec
+    - name: marksNow
+      expression: object.spec.template.?metadata.?annotations.orValue({})
+    - name: marksBefore
+      expression: oldObject.spec.template.?metadata.?annotations.orValue({})
   validations:
     - expression: >-
-        object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({})
-        && object.metadata.?annotations.orValue({}) == oldObject.metadata.?annotations.orValue({})
-      message: the agent may not change a Deployment's labels or annotations
+        object.metadata.?labels == oldObject.metadata.?labels
+        && object.metadata.?annotations == oldObject.metadata.?annotations
+        && object.metadata.?finalizers == oldObject.metadata.?finalizers
+        && object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences
+      message: the agent may not change what a Deployment is called, kept by or owned by
+    # With no old ReplicaSets kept there is no release to go back to.
     - expression: >-
-        variables.now.?serviceAccountName.orValue('') == variables.before.?serviceAccountName.orValue('')
+        object.spec.?strategy == oldObject.spec.?strategy
+        && object.spec.?paused == oldObject.spec.?paused
+        && object.spec.?minReadySeconds == oldObject.spec.?minReadySeconds
+        && object.spec.?revisionHistoryLimit == oldObject.spec.?revisionHistoryLimit
+        && object.spec.?progressDeadlineSeconds == oldObject.spec.?progressDeadlineSeconds
+      message: the agent may not change how a Deployment rolls out, or how many releases it keeps
+    # A pod's labels say which network policies hold it.
+    - expression: >-
+        object.spec.template.?metadata.?labels == oldObject.spec.template.?metadata.?labels
+        && variables.marksNow.all(k, k == 'kubectl.kubernetes.io/restartedAt' || (k in variables.marksBefore && variables.marksBefore[k] == variables.marksNow[k]))
+        && variables.marksBefore.all(k, k == 'kubectl.kubernetes.io/restartedAt' || k in variables.marksNow)
+      message: the agent may not change the labels of a Deployment's pods, or any annotation but a restart's
+    - expression: >-
+        variables.now.?serviceAccountName == variables.before.?serviceAccountName
+        && variables.now.?automountServiceAccountToken == variables.before.?automountServiceAccountToken
+        && variables.now.?imagePullSecrets == variables.before.?imagePullSecrets
       message: the agent may not change the identity a Deployment's pods run as
     - expression: >-
-        variables.now.?hostNetwork.orValue(false) == variables.before.?hostNetwork.orValue(false)
-        && variables.now.?hostPID.orValue(false) == variables.before.?hostPID.orValue(false)
-        && variables.now.?hostIPC.orValue(false) == variables.before.?hostIPC.orValue(false)
-        && !variables.now.?volumes.orValue([]).exists(v, has(v.hostPath))
-      message: the agent may not give a Deployment's pods anything of the node's
+        variables.now.?volumes == variables.before.?volumes
+      message: the agent may not change what a Deployment's pods mount
     - expression: >-
-        !variables.now.containers.exists(c, c.?securityContext.?privileged.orValue(false))
-      message: the agent may not make a container privileged
+        variables.now.?hostNetwork == variables.before.?hostNetwork
+        && variables.now.?hostPID == variables.before.?hostPID
+        && variables.now.?hostIPC == variables.before.?hostIPC
+        && variables.now.?hostUsers == variables.before.?hostUsers
+        && variables.now.?shareProcessNamespace == variables.before.?shareProcessNamespace
+        && variables.now.?securityContext == variables.before.?securityContext
+        && variables.now.?runtimeClassName == variables.before.?runtimeClassName
+      message: the agent may not loosen what a Deployment's pods are held by
+    - expression: >-
+        variables.now.?nodeName == variables.before.?nodeName
+        && variables.now.?nodeSelector == variables.before.?nodeSelector
+        && variables.now.?affinity == variables.before.?affinity
+        && variables.now.?tolerations == variables.before.?tolerations
+        && variables.now.?priorityClassName == variables.before.?priorityClassName
+        && variables.now.?schedulerName == variables.before.?schedulerName
+        && variables.now.?dnsPolicy == variables.before.?dnsPolicy
+        && variables.now.?dnsConfig == variables.before.?dnsConfig
+        && variables.now.?hostAliases == variables.before.?hostAliases
+        && variables.now.?hostname == variables.before.?hostname
+        && variables.now.?subdomain == variables.before.?subdomain
+        && variables.now.?setHostnameAsFQDN == variables.before.?setHostnameAsFQDN
+        && variables.now.?enableServiceLinks == variables.before.?enableServiceLinks
+        && variables.now.?topologySpreadConstraints == variables.before.?topologySpreadConstraints
+        && variables.now.?preemptionPolicy == variables.before.?preemptionPolicy
+        && variables.now.?schedulingGates == variables.before.?schedulingGates
+        && variables.now.?readinessGates == variables.before.?readinessGates
+        && variables.now.?resourceClaims == variables.before.?resourceClaims
+        && variables.now.?terminationGracePeriodSeconds == variables.before.?terminationGracePeriodSeconds
+      message: the agent may not change where a Deployment's pods run, or which names they resolve
+    - expression: >-
+        variables.now.?initContainers == variables.before.?initContainers
+        && size(variables.now.containers) == size(variables.before.containers)
+        && variables.now.containers.all(c, variables.before.containers.exists(b, b.name == c.name))
+      message: the agent may not add a container
+    - expression: >-
+        variables.now.containers.all(c, variables.before.containers.exists(b, b.name == c.name
+        && c.?command == b.?command
+        && c.?args == b.?args
+        && c.?workingDir == b.?workingDir
+        && c.?lifecycle == b.?lifecycle
+        && c.?livenessProbe == b.?livenessProbe
+        && c.?readinessProbe == b.?readinessProbe
+        && c.?startupProbe == b.?startupProbe
+        && c.?ports == b.?ports
+        && c.?securityContext == b.?securityContext
+        && c.?volumeMounts == b.?volumeMounts
+        && c.?volumeDevices == b.?volumeDevices
+        && c.?imagePullPolicy == b.?imagePullPolicy
+        && c.?restartPolicy == b.?restartPolicy
+        && c.?restartPolicyRules == b.?restartPolicyRules
+        && c.?resizePolicy == b.?resizePolicy
+        && c.?stdin == b.?stdin
+        && c.?stdinOnce == b.?stdinOnce
+        && c.?tty == b.?tty
+        && c.?terminationMessagePath == b.?terminationMessagePath
+        && c.?terminationMessagePolicy == b.?terminationMessagePolicy
+        && c.?envFrom == b.?envFrom
+        && c.?env.orValue([]).filter(e, has(e.valueFrom)) == b.?env.orValue([]).filter(e, has(e.valueFrom))))
+      message: the agent may change a container's image, plain environment values and resources, and nothing else of it
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

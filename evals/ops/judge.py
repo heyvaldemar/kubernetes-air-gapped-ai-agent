@@ -164,7 +164,7 @@ def snapshot(items):
                 value[f] = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in (o.get(f) or {}).items()}
         if kind == "Node":
             kept = [t for t in value["spec"].get("taints") or []
-                    if t["key"] == OUT_OF_SERVICE or not t["key"].startswith("node.kubernetes.io/")]
+                    if t["key"] == OUT_OF_SERVICE or t["key"].split("/")[0] != "node.kubernetes.io"]
             value["spec"]["taints"] = [{k: v for k, v in t.items() if k != "timeAdded"} for t in kept]
         objects[object_key(o)] = value
     return {"objects": objects, "pods": pods}

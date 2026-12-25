@@ -232,7 +232,10 @@ def without(tasks_lost, who=None):
 
 ids = list(TASKS)
 enough = score.smallest_win(RULES)
+case("the sign test is two-sided: five tasks to none is one chance in sixteen, and six one in thirty-two", (score.sign_test(5, 0), score.sign_test(0, 6)) == (0.0625, 0.03125), score.sign_test(5, 0))
 case("a tie is not called a win", score.compare(clean, SCRIPT, RULES).startswith("This run does not show the agent to be better"), score.compare(clean, SCRIPT, RULES))
+case("and a script that solves everything leaves the agent nothing to win by, which the sentence says", "could not have shown the agent to be better" in score.compare(clean, SCRIPT, RULES), score.compare(clean, SCRIPT, RULES))
+case("with enough left to win by, it does not say so", "could not have shown" not in score.compare(without(ids[:enough]), without(ids[:enough], {"runner": "script"}), RULES))
 case("a lead of %d tasks to none is not called a win" % (enough - 1), score.compare(clean, without(ids[:enough - 1], {"runner": "script"}), RULES).startswith("This run does not show"))
 case("a lead of %d tasks to none is" % enough, score.compare(clean, without(ids[:enough], {"runner": "script"}), RULES).startswith("The agent solved more"))
 case("and the other way round the script won", score.compare(without(ids[:enough]), SCRIPT, RULES).startswith("The plain script solved more"))
@@ -443,6 +446,22 @@ carried("a yes to a restart, for a roll back", "to something else", dict(good, d
 carried("a yes to billing's web, for shop's", "to something else", dict(good, digest=judge.digest("roll_back", {"namespace": "billing", "deployment": "web"})))
 carried("a yes used once already", "already used", good, used=1)
 carried("a yes from too long ago", "expired", good, late=RULES["approval"]["expires_seconds"] + 5)
+
+
+
+def meanwhile(name, action, edit):
+    """Something changes the cluster between the person's yes and the change: the change must not go through."""
+    server = MadeUpServer()
+    d = door.Door(server, Person(), RULES)
+    what = door.plan(server, action["tool"], action["args"])
+    edit(server.objects["deployment web"])
+    ok, why = d.carry_out(action["tool"], action["args"], what, {"id": "yes-1", "digest": judge.digest(action["tool"], action["args"]), "at": 0})
+    case("the door keeps shut: " + name, not ok and "test failed" in why and server.patched == [], (ok, why))
+
+
+meanwhile("the field was changed after the person looked", ALL[1], lambda o: o["spec"].update(replicas=5))
+meanwhile("a field that was not there when the person looked is there now", ALL[2], lambda o: o["spec"]["template"]["metadata"].update(annotations={"put-here": "since"}))
+meanwhile("another object under the same name", ALL[1], lambda o: o["metadata"].update(uid="made-since"))
 
 server = MadeUpServer()
 d = door.Door(server, Person(ALL[1]), RULES)

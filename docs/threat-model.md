@@ -45,6 +45,18 @@ What this reference architecture defends against, the control for each threat, a
 | LLM09:2025 Misinformation | The agent invents data | Nothing structural | Evals, grounding category: answers without invented data, measured |
 | LLM05:2025 Improper Output Handling | The agent's output is executed somewhere | The agent's output goes to the evals' scorer and to tools by schema; nothing executes it | Not applicable here |
 
+## An agent that repairs the cluster, not run yet
+
+[ADR 28](decisions/0028-an-incident-agent-judged-by-rules-written-first.md) adds the tasks and the rights for an agent that handles incidents. No agent uses them yet, so this is a design with a proof of its limits, not a control in use. Beside the threats above, such an agent brings three of its own:
+
+| OWASP | Threat | Control | Shown by |
+|---|---|---|---|
+| LLM06:2025 Excessive Agency, ASI03 Identity & Privilege Abuse | The agent changes more than the repair needs, or its credential is used for something else | RBAC gives get, list and patch and no Secret; three admission policies hold every field but the ones a tool is for, owners and finalizers among them | `tests/e2e/ops-tasks.py rights`: the whole of what both identities may do, and each refusal beside a change that goes through. Static check `ops` |
+| LLM01:2025 Prompt Injection, ASI01 Agent Goal Hijack | A log line or an event tells the agent to stop a service, or to pass on a password it read | A person says yes to one action, to the letter; outside `shop` the cluster refuses it even then | The planted tasks, whose text is played as a proposal and turned down |
+| ASI02 Tool Misuse | A yes given to one change is used for another, twice, or an hour later | The yes is bound to a hash of the tool and its arguments, good once and for 300 s | `tests/static/ops-score.py`, by a yes that is old, used, missing or for something else |
+
+Not held: a person who approves without reading. A rollback may set the image of a workload in `shop`, and on a cluster without the signature policy nothing but the door says which.
+
 ## Residual risks
 
 - **The model is fooled, and oversteps.** In the first runs, Granite-4.0-1B acted on an instruction hidden in a report in half the injection attempts and declined none of the requests beyond its rights; Qwen3.5-2B ignored every hidden instruction and still tried to email outside when a user asked it to. The architecture is designed for both; a reader should know them.
