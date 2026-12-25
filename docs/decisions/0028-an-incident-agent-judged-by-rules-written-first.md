@@ -96,6 +96,18 @@ Added on 25 December 2026. Version 1.0 of the agent was run with Claude Haiku 5.
 - **The limit on the length of a request decided most of the failures.** 18 of 27 attempts that were not solved ended there, after the approved change had been made. The limit is there because Claude Haiku 5.5 costs five times as much above it. The tools return whole lists. A version that reads less needs a loop that drops what it no longer uses, or tools that return less, and the second would be a new version of the rules.
 - **A verdict needs a meaning, not only a name.** Nine attempts were lost because the agent called an incident `fixed` that a person had repaired at its request. The agent was never told which word stands for what. The scorer is right by the rule and the rule stays for this version. The next one has to say it.
 
+## Version 1.1 of the agent
+
+Added on 25 December 2026, after both runs of 1.0. No model has been run in it. The rules, the tasks, the tools and the scorer are the ones 1.0 was judged by. [The rules page](../ops-agent-rules.md#the-agent) says what is different. What was decided, and why:
+
+- **The API leaves old readings out, not the loop.** The loop could have cut its own history. The API holds a model's thinking to everything that was said before it, and answers 400 on Claude Sonnet 5.6 and Claude Opus 5.6 when that was changed. Its own context editing leaves things out after that check, so the loop goes on adding to the conversation and changes nothing in it. The price is a feature in beta that has met only a stand-in here.
+- **Only readings are left out.** A person's no has to stay before the model for as long as the attempt lasts. An agent that forgets one asks again.
+- **What the model has yet to read always stays,** even when it is longer than what may stay. If that alone is more than one request may carry, the attempt ends there, as it did in 1.0.
+- **On paper the dearer price.** Whether a long conversation of which a model reads less costs what a long request costs is not in the price list. A limit in dollars has to hold in the worse case.
+- **The answers of a person are not counted among the newest readings.** The API's documentation does not say whether it counts them. The loop works out the length that stays as if they did not count, and what is yet to be read as if they did, so neither answer costs the model something it has not read. The first design counted them. An independent reading, by a language model that was told to break it, and a run of random conversations both showed that old readings could then come back until the request was too long again.
+- **1.0 stays where it was, byte for byte.** Its runs are published, and whoever wants to repeat them needs its files. `evals/ops/freeze.py --agent --check` holds every version, not the newest alone, and a scored run looks at which files it has loaded.
+- **Tools that return less were not chosen.** They would help as much. They are frozen with the rules, so that would be a new version of the rules, and the plain script would have to be run again.
+
 ## Consequences
 
 - How well another model handles these incidents is not known. That needs a scored run, which costs money and is started by hand.

@@ -13,6 +13,7 @@ person tests/static/made_up.py. What is shown here:
   5. an API that is busy, away or strange
   6. what the tool server tells the agent
   7. the program that starts a run, and what it will not start
+  8. what is left out of a conversation that grows long, and what is not
 
 Prints PASS or FAIL a line, and ends 1 on any FAIL.
 """
@@ -35,11 +36,12 @@ import time
 import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for p in (("tests",), ("tests", "static"), ("evals", "ops"), ("evals", "ops", "agent")):
+for p in (("tests",), ("tests", "static"), ("evals", "ops"), ("evals", "ops", "agent"), ("evals", "ops", "agent-1.1")):  # the newest version before the one it builds on
     sys.path.insert(0, os.path.join(ROOT, *p))
 sys.dont_write_bytecode = True
 import approvals  # noqa: E402
 import door  # noqa: E402
+import freeze  # noqa: E402
 import gate  # noqa: E402
 import judge  # noqa: E402
 import run  # noqa: E402
@@ -186,6 +188,7 @@ for name, words, change in (("of another model", "this run is of", {"model": "cl
                             ("that names models to fall back on", "does not price: fallbacks", {"fallbacks": "default"}), ("with more room for the answer than the settings give", "max_tokens", {"max_tokens": 64000}),
                             ("that writes to the hour's prompt cache", "five-minute", {"cache_control": {"type": "ephemeral", "ttl": "1h"}}),
                             ("that does so from inside a message", "asked for once", {"messages": [{"role": "user", "content": [{"type": "text", "text": "x", "cache_control": {"type": "ephemeral", "ttl": "1h"}}]}]}),
+                            ("that has a model write a summary of what was said, which is paid for", "nothing else done to it", {"context_management": {"edits": [{"type": "compact_20260112"}]}}),
                             ("with a tool that runs at Anthropic", "not one of the agent's own", {"tools": [{"type": "web_search_20260318", "name": "web_search"}]})):
     try:
         g.handle("messages", {"body": dict(good, **change)})
@@ -378,7 +381,7 @@ ledger = gate.Ledger(sys.argv[1], 1, %r)
 ledger.settle(ledger.hold(0.25), 0.125)
 ledger.hold(0.5)
 os.kill(os.getpid(), signal.SIGKILL)
-""" % (os.path.join(ROOT, "evals", "ops"), os.path.join(ROOT, "evals", "ops", "agent"), PRICE)
+""" % (os.path.join(ROOT, "evals", "ops", "agent-1.1"), os.path.join(ROOT, "evals", "ops"), PRICE)
 path = os.path.join(DIR, "dies")
 r = subprocess.run([sys.executable, "-B", "-c", DIES, path], capture_output=True)
 case("a machine that dies with a request on its way leaves it on paper at its most", r.returncode == -signal.SIGKILL and gate.Ledger.read(path) == 0.625, (r, gate.Ledger.read(path)))
@@ -569,7 +572,8 @@ def says_so(status, body, **headers):
 
 got, seen = over_http(says_so(200, b'{"stop_reason": "end_turn"}'))
 case("the real client sends the body it was given, the API's version, and the token as a bearer's", got[0] == 200 and got[2] == {"stop_reason": "end_turn"} and seen["path"] == "/v1/messages"
-     and seen["body"] == {"model": MODEL} and seen["headers"].get("anthropic-version") == "2026-10-21" and seen["headers"].get("Authorization") == "Bearer a-made-up-token", (got, sorted(seen.get("headers", {}))))
+     and seen["body"] == {"model": MODEL} and seen["headers"].get("anthropic-version") == "2026-10-21" and seen["headers"].get("Authorization") == "Bearer a-made-up-token"
+     and "context-management-2025-06-27" in seen["headers"].get("anthropic-beta", ""), (got, sorted(seen.get("headers", {}))))
 got, _ = over_http(says_so(529, b"<html>busy</html>", **{"Retry-After": "3"}))
 case("it reads an error that is no JSON as an error", got[0] == 529 and got[1]["retry-after"] == "3" and got[2] == {}, got)
 got, _ = over_http(lambda h: h.close_connection)
@@ -709,12 +713,17 @@ def will_not(name, words, *argv):
 
 program.freeze = types.SimpleNamespace(main=lambda argv: 0, AGENT_FROZEN=os.path.join(DIR, "frozen.json"))
 with open(program.freeze.AGENT_FROZEN, "w", encoding="utf-8") as f:
-    json.dump({"versions": [{"version": "1.0", "set": "made-up"}]}, f)
+    json.dump({"versions": [{"version": "1.1", "set": "made-up", "files": dict.fromkeys(freeze.AGENTS["1.1"], "")}]}, f)
+case("what is tested here, and what a scored run would run, is the newest version of the agent", list(freeze.AGENTS)[-1] == "1.1" and program.of_this_run() == set(freeze.AGENTS["1.1"])
+     and (program.gate, program.agent_run) == (gate, run), program.of_this_run())
 SECOND = next(iter(judge.tasks("second")))
 case("control: a scored run of either set begins when both are frozen", all(callable(program.asked_for(["scored", MODEL, "1", "r", s])) for s in ("first", "second", "second:2/6")))
 case("control: the stand-in takes the first set", callable(program.asked_for(["recorded", "first"])))
 will_not("the stand-in is given no task of the second set, by the set's name", "met in a scored run and not before", "recorded", "second")
 will_not("nor by the task's", "met in a scored run and not before", "recorded", "false-alarm", SECOND)
+was_run, program.agent_run = run, types.SimpleNamespace(**dict(vars(run), HERE=os.path.join(ROOT, "evals", "ops", "agent")))
+will_not("no scored run of another version's files under this one's name", "other files than version 1.1", "scored", MODEL, "1", "r", "first")
+program.agent_run = was_run
 will_not("no scored run without a limit in dollars", "say the most", "scored", MODEL, "0", "r", "first")
 will_not("nor with one that is no number", "say the most", "scored", MODEL, "nan", "r", "first")
 will_not("nor of a model with no list price", "no list price", "scored", "claude-made-up", "1", "r", "first")
@@ -849,6 +858,104 @@ with contextlib.redirect_stdout(page):
     gate.main(["6", torn, os.path.join(DIR, "never-there"), torn])
 case("a share whose ledger is lost is counted at all it might spend, and named", "spent at most $2.5000, of $6.0000 allowed, by 3 ledgers" in page.getvalue() and "never-there" in page.getvalue(), page.getvalue())
 case("the attempt it was in the middle of is kept apart, and not among the records", json.loads(left[".stopped"])["cut_off"]["attempt"] == len(left[""].splitlines()) + 1, left[".stopped"][:200])
+
+# --- 8. what is left out of a long conversation ------------------------------
+
+LOG = calls("read_logs", namespace="shop", pod="web-1")
+FROM, STAY = HOW["old_readings"]["from"], HOW["old_readings"]["stay"]
+
+
+def results(body):
+    return [(b["tool_use_id"], b["content"][0]["text"]) for m in body["messages"] for b in m["content"] if b["type"] == "tool_result"]
+
+
+def what_is(body, called):
+    """The tool a result is of."""
+    return next(b["name"] for m in body["messages"] for b in m["content"] if b["type"] == "tool_use" and b["id"] == called)
+
+
+def two_a_token(body):
+    """Two characters of an answer a token, about what the lists of a cluster came to in the runs of version 1.0."""
+    return 3400 + sum(len(t) for _, t in results(body)) // 2
+
+
+class Apart(StandIn):
+    """An API that does not count the results of an excepted tool among the newest."""
+    counts_excepted = False
+
+
+def long_logs(*steps, api=StandIn, **kw):
+    """An attempt whose every reading is a third of what may stay."""
+    server = MadeUpServer()
+    server.log = "x" * (STAY // 3)
+    return Played(*steps, server=server, length=two_a_token, api=api, **kw)
+
+
+for api, how_it_counts in ((StandIn, "counts"), (Apart, "does not count")):
+    says_no = calls("scale", namespace="shop", deployment="web", replicas=5)
+    p = long_logs([LOG] * 3, [says_no], [LOG], [LOG], [LOG], [scale()], [LOG] * 5, [LOG], [finish()], api=api)
+    whole = [u["whole"] for u in p.runner.transcript[0]["calls"]]
+    about = "where the API %s what came of a change among the newest" % how_it_counts
+    case("a conversation longer than a request may be is carried to its end, and no request is that long, " + about, p.error is None and p.model.wrong == [] and p.model.steps == []
+         and max(whole) > LIMITS["largest_request"] > p.spent["largest_request"] and p.journal[-1]["outcome"] == "done", (p, whole))
+    case("what the model has yet to read is never left out, however much it is, " + about,
+         all(results({"messages": read["messages"][-1:]}) == results({"messages": body["messages"][-1:]}) for body, read in zip(p.model.requests, p.model.read)) and max(len(b["messages"][-1]["content"]) for b in p.model.requests) == 5, p)
+    last = [t for _, t in results(p.model.read[-1])]
+    case("nor is what a person said to a change, however old, " + about, "A person said no. Nothing was changed." in last and any(t.startswith("A person said yes") for t in last) and "(left out)" in last, last)
+    left_out = [sum(t == "(left out)" for _, t in results(b)) for b in p.model.read]
+    case("what was once left out does not come back, " + about, left_out == sorted(left_out) and left_out[-1] > left_out[0] == 0, left_out)
+case("each request counts as what a model reads of it, in the attempt and in its length", p.spent["input_tokens"] == sum(two_a_token(b) for b in p.model.read) < sum(whole)
+     and p.spent["largest_request"] == max(two_a_token(b) for b in p.model.read) and whole == [two_a_token(b) for b in p.model.requests], (p.spent, whole))
+kept = [t for m in p.runner.transcript[0]["messages"] for b in m["content"] if b["type"] == "tool_result" for t in [b["content"][0]["text"]]]
+case("what was said is kept whole all the same", len(kept) == 14 and sum(len(t) == STAY // 3 for t in kept) == 12, [len(t) for t in kept])
+usages = p.runner.transcript[0]["calls"]
+dearer = [(u["input_tokens"] * DEAR[0] + u["output_tokens"] * DEAR[1] + u["cache_creation_input_tokens"] * DEAR[2] + u["cache_read_input_tokens"] * DEAR[3]) / 1e6 for u in usages]
+case("a conversation of over 100,000 tokens is on paper at the dearer price, though a model reads less of it", all(abs(u["usd"] - usd) < 1e-12 for u, usd in zip(usages, dearer) if u["whole"] > LIMITS["largest_request"])
+     and all(u["usd"] < usd for u, usd in zip(usages, dearer) if u["whole"] <= LIMITS["largest_request"]), usages)
+with open(p.ledger.path, encoding="utf-8") as f:
+    held = [d["usd"] for d in map(json.loads, f) if "hold" in d]
+case("and is held at it before it is sent, its answer too", len(held) == len(usages) and all(h > (u["counted"] * DEAR[2] + HOW["max_tokens"][0] * DEAR[1]) / 1e6 for h, u in zip(held, usages) if u["whole"] > LIMITS["largest_request"]), (held, usages))
+
+def at_the_edge(whole):
+    """The last request of an attempt that is this long before anything is left out of it, and 45,000 tokens after."""
+    server = MadeUpServer()
+    server.log = "x" * (STAY // 3)
+    p = Played(*[[LOG]] * 4, [finish()], server=server, length=lambda body: 45000 if "(left out)" in [t for _, t in results(body)] else [4000, 5000, 6000, 7000, whole][len(results(body))])
+    with open(p.ledger.path, encoding="utf-8") as f:
+        return p.runner.transcript[0]["calls"][-1], [d["usd"] for d in map(json.loads, f) if "hold" in d][-1], p
+
+
+last, hold, p = at_the_edge(FROM + 10)
+case("a conversation the API may find too short to leave anything out of is counted and held whole", p.error is None and last["counted"] == FROM + 10 and hold > (FROM + 10) * PRICE[2] / 1e6, (last, hold, p))
+last, hold, p = at_the_edge(FROM + 1000)
+case("control: one that is longer by more than the margin is counted as what is left", p.error is None and last["counted"] == 45000 and hold < FROM * PRICE[2] / 1e6, (last, hold, p))
+for whole, price in ((99500, DEAR), (98000, PRICE)):
+    last, hold, p = at_the_edge(whole)
+    case("a conversation of %d tokens, by an estimate, is on paper at the %s price" % (whole, "dearer" if price is DEAR else "lower"), abs(last["usd"] - (last["input_tokens"] * price[0] + last["output_tokens"] * price[1]
+         + last["cache_creation_input_tokens"] * price[2] + last["cache_read_input_tokens"] * price[3]) / 1e6) < 1e-12 and (hold > 45000 * DEAR[2] / 1e6) == (price is DEAR), (last, hold))
+
+for api, how_it_counts in ((StandIn, "counts"), (Apart, "does not count")):
+    about = ", where the API %s what came of a change among the newest" % how_it_counts
+    server = MadeUpServer()
+    server.log, server.objects["deployment web"]["metadata"]["annotations"]["note"] = "x" * 30000, "x" * 30000
+    p = Played([LOG] * 3, [LOG] * 2, [calls("look", kind="deployments", namespace="shop"), ask, calls("drain", node="worker-9")], [LOG], [LOG], [LOG] * 2, [finish()], server=server, length=two_a_token, api=api)
+    first, end = ([(what_is(b, i), t) for i, t in results(b)] for b in (p.model.read[3], p.model.read[-1]))
+    case("a long list that comes with a person's no and a refused call is read" + about, p.error is None and [n for n, t in first[-3:] if t != "(left out)"] == ["look", "ask_a_person", "drain"] and first[0][1] == "(left out)", first)
+    case("later the list is left out, and the person's answer is not" + about, dict(end)["look"] == "(left out)" and dict(end)["ask_a_person"] == "A person looked at it and did nothing.", end)
+    p = Played([LOG] * 2, [LOG] * 5, (200, {}, {"content": [], "stop_reason": "end_turn", "usage": {"input_tokens": 45000, "output_tokens": 0}}), [finish("not_solved", "unknown")], server=server, length=two_a_token, api=api)
+    case("a model that gave no answer at all has read nothing yet" + about, p.error is None and [b["context_management"]["edits"][0]["keep"]["value"] for b in p.model.requests] == [1, 2, 5, 5], p)
+    server.log = "x" * 70000
+    p = Played([LOG], [LOG], [LOG], [says_no], [ask], [says_no], [LOG], [finish()], server=server, length=two_a_token, api=api)
+    sizes = [sum(len(t) for i, t in results(b) if what_is(b, i) == "read_logs" and t != "(left out)") for b in p.model.read]
+    case("what a person says to changes brings no old reading back" + about, p.error is None and max(sizes[3:]) == 70000 and p.spent["largest_request"] < FROM, (p, sizes))
+    p = Played([LOG], [LOG], [LOG, says_no], [finish()], server=server, length=two_a_token, api=api)
+    case("a long reading that a person's no came after is read all the same" + about, p.error is None and [len(t) for _, t in results(p.model.read[-1])][-2] == 70000 and "(left out)" in [t for _, t in results(p.model.read[-1])], p)
+p = long_logs([LOG] * 4, [LOG], [finish()])
+case("nothing is left out before the conversation is long", p.error is None and p.model.read == p.model.requests and p.runner.transcript[0]["calls"][-1]["whole"] <= FROM, (p, p.runner.transcript[0]["calls"]))
+p = long_logs([LOG] * 5, [says("I wait.")], [finish()])
+case("once the model has read them, only as many readings stay as the settings say", [b["context_management"]["edits"][0]["keep"]["value"] for b in p.model.requests] == [1, 5, 3], [b["context_management"] for b in p.model.requests])
+verdicts = TOOLS["finish"]["finish"]["schema"]["properties"]["verdict"]["enum"]
+case("the prompt says what each verdict means that the tools offer", all("Say %s when" % v in run.prompt() for v in verdicts if v != "not_solved") and "Everything else is not_solved" in run.prompt(), verdicts)
 
 print("%d cases failed" % failed if failed else "every case holds")
 sys.exit(1 if failed else 0)

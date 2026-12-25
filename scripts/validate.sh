@@ -225,8 +225,9 @@
 #                 hold owners and finalizers; and the estate names no image
 #                 of its own
 #   opsfrozen     the files a run of the incident agent is judged by are the
-#                 ones evals/ops/frozen.json froze before it, the agent is
-#                 the one evals/ops/agent/frozen.json froze, and the tables
+#                 ones evals/ops/frozen.json froze before it, each version
+#                 of the agent is as evals/ops/agent/frozen.json froze it,
+#                 the ones whose runs are published too, and the tables
 #                 in its two pages are what those files say (ADR 28)
 #   opsscore      the scorer, the comparison of two snapshots and the door a
 #                 change goes through (ADR 28) pass tests/static/ops-score.py,
@@ -235,7 +236,8 @@
 #   opsagent      the incident agent (ADR 28) passes tests/static/ops-agent.py
 #                 with a stand-in for its model: a request that is too long
 #                 or not paid for is never sent, a person's no is not got
-#                 around, and what falls over keeps its count of tokens; its
+#                 around, what the model has yet to read is never left out,
+#                 and what falls over keeps its count of tokens; its
 #                 loop imports nothing that could reach a network; and the
 #                 workflow that pays for a model starts by hand, on main, for
 #                 a sum somebody named, with no stored secret
@@ -1479,10 +1481,10 @@ check_opsagent() {
 import ast, glob, re, sys
 bad = []
 # The loop talks to its two wires. What it cannot import it cannot call.
-tree = ast.parse(open("evals/ops/agent/loop.py").read())
+tree = ast.parse(open("evals/ops/agent-1.1/loop.py").read())
 got = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
 if got != {"json", "os", "socket", "sys", "wire"}:
-    bad.append("evals/ops/agent/loop.py imports %s; the agent has two wires and needs no other way out" % ", ".join(sorted(got ^ {"json", "os", "socket", "sys", "wire"})))
+    bad.append("evals/ops/agent-1.1/loop.py imports %s; the agent has two wires and needs no other way out" % ", ".join(sorted(got ^ {"json", "os", "socket", "sys", "wire"})))
 # The one run that pays for a model.
 wf = re.sub(r"^\s*#.*$", "", open(".github/workflows/ops-agent.yml").read(), flags=re.M)
 if re.findall(r"^  (\w+):", wf[wf.index("\non:"):wf.index("\npermissions:")], re.M) != ["workflow_dispatch"]:

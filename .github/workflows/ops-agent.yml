@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
-      # The runner's identity, which evals/ops/agent/gate.py exchanges for a
+      # The runner's identity, which evals/ops/agent-1.1/gate.py exchanges for a
       # token of the API. The agent's own process is given neither.
       id-token: write
     strategy:
@@ -132,7 +132,7 @@ jobs:
           MOST_USD: ${{ inputs.most_usd }}
         run: |
           cd "$RUNNER_TEMP/records"
-          python3 "$GITHUB_WORKSPACE/evals/ops/agent/gate.py" "$MOST_USD" ops-agent-records-{1..6}/agent.jsonl.ledger >"$RUNNER_TEMP/score.txt"
+          python3 "$GITHUB_WORKSPACE/evals/ops/agent-1.1/gate.py" "$MOST_USD" ops-agent-records-{1..6}/agent.jsonl.ledger >"$RUNNER_TEMP/score.txt"
           for f in ops-agent-records-*/agent.jsonl.stopped; do
             if [ -e "$f" ]; then
               { echo "stopped, and so not scored: $f"; jq -r .why "$f"; } >>"$RUNNER_TEMP/score.txt"
