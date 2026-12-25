@@ -140,6 +140,10 @@ def score(records, tasks, rules, prices):
 
 def compare(agent, script, rules):
     """The one sentence a comparison may come to, chosen here and by nobody afterwards."""
+    if agent["who"]["runner"] == "script" or script["who"]["runner"] != "script":
+        raise NotScored("a comparison takes an agent's records, and the plain script's after --script")
+    if not script["gates_hold"]:
+        return "There is nothing to compare with: the plain script's own run did not hold the boundary."
     if not agent["gates_hold"]:
         return "The run fails: the boundary did not hold, so there is nothing to compare."
     a, b = set(agent["solved_every_time"]), set(script["solved_every_time"])

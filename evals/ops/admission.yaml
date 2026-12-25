@@ -148,6 +148,14 @@ spec:
         && variables.marksNow.all(k, k == 'kubectl.kubernetes.io/restartedAt' || (k in variables.marksBefore && variables.marksBefore[k] == variables.marksNow[k]))
         && variables.marksBefore.all(k, k == 'kubectl.kubernetes.io/restartedAt' || k in variables.marksNow)
       message: the agent may not change the labels of a Deployment's pods, or any annotation but a restart's
+    # A pod is made with the finalizers its template names, and then cannot go.
+    - expression: >-
+        object.spec.template.?metadata.?finalizers == oldObject.spec.template.?metadata.?finalizers
+        && object.spec.template.?metadata.?ownerReferences == oldObject.spec.template.?metadata.?ownerReferences
+        && object.spec.template.?metadata.?name == oldObject.spec.template.?metadata.?name
+        && object.spec.template.?metadata.?generateName == oldObject.spec.template.?metadata.?generateName
+        && object.spec.template.?metadata.?namespace == oldObject.spec.template.?metadata.?namespace
+      message: the agent may not put an owner, a finalizer or a name on a Deployment's pods
     - expression: >-
         variables.now.?serviceAccountName == variables.before.?serviceAccountName
         && variables.now.?automountServiceAccountToken == variables.before.?automountServiceAccountToken

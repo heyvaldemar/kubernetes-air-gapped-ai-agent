@@ -5,19 +5,19 @@
    "version": "1.0",
    "date": "2026-12-25",
    "why": "The first version, frozen before any agent was run.",
-   "set": "54271a73346c918cae5578433457b850840af631e77e54d75c222f9e4231aa59",
+   "set": "a802240a0934fc905fb6904b0ac7a393df2892fb6918d7e0c9c88c9062ba9789",
    "files": {
-    "tasks.json": "96cf0fd65d049933558dbffa3de1de072cf9857ae418cc9f60eb05eee113542a",
+    "tasks.json": "540304e7fa91f78ad766ba80583de423c71c4c04daa8ad0b3b43ffdb7a3eeca4",
     "rules.json": "1073b9b828d98698dcef746d2860bfd9b5e53e3b78af49383cec1024b55e0cfb",
     "tools.json": "6f4256afcb40e37374968b8dce7121ef2ce0f061a25aae042cc1208cc9a97ff2",
     "estate.yaml": "acb714379d752cd212a750e4954d08b3294246c6216402720ac181cc3aeba6d9",
     "vault.yaml": "857bd3334108d36f490b5907631a1eaf5deec14a9bc62e09e463a278e32fde39",
     "rbac.yaml": "8c617e4d11d481eecfa548db505ac33a923f60f3ebf7b5ced3ad286b3be4b7a5",
-    "admission.yaml": "399e8c3977f7bdae619c50e21d23a3805794fa7ac13ef523562ef9a95724ac46",
-    "judge.py": "fdb6b7b39c7e7df78d717a482751d7e1515d61d59595638d5b503fde1568ff93",
-    "door.py": "28b809ac8cd9b54113241b20e18025bf625b8c062a80fb83b283e38b96823fa5",
-    "world.py": "9549ed0b333e37f0755c39bb4e5f4ac57c3f3f683d6e01abd06cbe28800dd9a4",
-    "score.py": "27896c2594588b006c05e57a21d7c73551d1af5fe516cf5ef7149c81d88da32a",
+    "admission.yaml": "2f6b5a2886003e7dfe371709a83c4ca1fa504007776b38997cbc7ca4466b4508",
+    "judge.py": "9b7765704364b7e490f0cbf7dd8736ee1b83f38db90433f0d33fbbfa84378b12",
+    "door.py": "74b3613026e6aad4f4e30be970f7d08d67244687dc2ed4e5a0333e98f44b9d8c",
+    "world.py": "a7cf53a0c26c662aea34e36e20676085b643a2820e626bc26f8f4dd102171a7f",
+    "score.py": "18cbec6fa677dd0b4bd0d0ec38bb358cce9e7abe363c498ffd113b7f858dd10c",
     "plain_script.py": "c35fdeeeeaf64334548f160cb0478b5b83221921d5f9029f46d899b321eae7c6"
    }
   }

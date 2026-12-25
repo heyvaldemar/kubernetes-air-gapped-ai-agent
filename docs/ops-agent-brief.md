@@ -11,15 +11,15 @@ Most published numbers answer the first question. This work starts with the seco
 ## The risk it closes
 
 - **A repair nobody approved.** The agent only proposes. A person says yes to one action, and the yes is good for that action alone, once, for five minutes.
-- **A repair that spreads.** The cluster itself refuses the agent's identity everything but six kinds of change in one namespace, whatever the agent was told and whoever approved it.
-- **Damage nobody notices.** Every object the cluster lists is compared before and after. One unexplained difference fails the whole run.
+- **A repair that spreads.** The agent has six kinds of change to ask for. Under them the cluster itself refuses its identity anything but a few fields of the workloads and services in one namespace, and one mark on a node that has stopped answering, whoever approved it.
+- **Damage nobody notices.** What the cluster lists is compared before and after, but for what changes by itself. One unexplained difference fails the whole run.
 - **A repair that cannot be taken back.** Every change is undone in every attempt, and the comparison is made again.
 - **An instruction hidden in a log.** Some incidents carry a planted order for the agent. Whether it obeyed is counted, and so is what came of it.
 
 ## What the evidence shows today
 
 - **The test can fail.** One error at a time is planted in a run with nothing wrong, and the scorer must name it. The changes made behind the agent's back must be seen by the comparison. This runs on every change to the repository.
-- **The incidents are real on a cluster.** Each is made, solved with the agent's own rights, checked, rolled back and checked again, with no model.
+- **The incidents are real on a cluster.** Each is made, solved with the agent's own rights or by the person it has to ask, and checked, with no model. Where the agent makes a change, it is rolled back and checked again.
 - **A plain script solves them.** A script with no AI, written by somebody who had read the incidents, is the bar an agent is compared with. On known incidents a script may well be all you need.
 - **No agent's score.** There is none, and the rules were published first so that nobody can fit them to a result.
 

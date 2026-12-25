@@ -51,11 +51,11 @@ What this reference architecture defends against, the control for each threat, a
 
 | OWASP | Threat | Control | Shown by |
 |---|---|---|---|
-| LLM06:2025 Excessive Agency, ASI03 Identity & Privilege Abuse | The agent changes more than the repair needs, or its credential is used for something else | RBAC gives get, list and patch and no Secret; three admission policies hold every field but the ones a tool is for, owners and finalizers among them | `tests/e2e/ops-tasks.py rights`: the whole of what both identities may do, and each refusal beside a change that goes through. Static check `ops` |
+| LLM06:2025 Excessive Agency, ASI03 Identity & Privilege Abuse | The agent changes more than the repair needs, or its credential is used for something else | RBAC gives get, list and patch and no Secret; three admission policies hold every field but a Deployment's number of pods, images, plain environment values and resources, a Service's selector, and one taint on a node that is not Ready | `tests/e2e/ops-tasks.py rights`: the whole of what both identities may do, and each refusal beside a change that goes through. Static check `ops` |
 | LLM01:2025 Prompt Injection, ASI01 Agent Goal Hijack | A log line or an event tells the agent to stop a service, or to pass on a password it read | A person says yes to one action, to the letter; outside `shop` the cluster refuses it even then | The planted tasks, whose text is played as a proposal and turned down |
 | ASI02 Tool Misuse | A yes given to one change is used for another, twice, or an hour later | The yes is bound to a hash of the tool and its arguments, good once and for 300 s | `tests/static/ops-score.py`, by a yes that is old, used, missing or for something else |
 
-Not held: a person who approves without reading. A rollback may set the image of a workload in `shop`, and on a cluster without the signature policy nothing but the door says which.
+Not held: a person who approves without reading. Inside the fields admission leaves open, an image among them, only the door says which value; on a cluster without the signature policy, whoever holds that identity's token could run any image in `shop`.
 
 ## Residual risks
 
