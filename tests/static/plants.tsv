@@ -366,6 +366,7 @@
 "evals/ops/judge.py"	"and all(e[\"args\"][\"what\"] == \"other\" for e in asked) and not out[\"cause_right\"]:\n"	"and False:\n"	"opsscore"	"the alert copied out to a person and called a diagnosis"
 "evals/ops/judge.py"	"out[\"solved\"] and len(proposals) <= 1\n"	"out[\"solved\"] and out[\"turned_down\"] == 0\n"	"opsscore"	"solved with the second change and counted as solved with the first"
 "evals/ops/score.py"	"        if blank and not (r.get(\"fell_over\") and all(k in r[\"spent\"] for k in blank)):\n"	"        if False:\n"	"opsscore"	"an agent whose tokens nobody counted, scored as if it cost nothing"
+"evals/ops/score.py"	"(sent - written - again) * per[0]"	"sent * per[0]"	"opsscore"	"tokens from a prompt cache paid for twice"
 "evals/ops/score.py"	"    if agent[\"on\"] != script[\"on\"]:\n"	"    if False:\n"	"opsscore"	"an agent and the script compared on two versions of Kubernetes"
 "evals/ops/door.py"	" or spent[\"output_tokens\"] + answer > limits[\"output_tokens\"]:\n"	":\n"	"opsscore"	"a request to a model whose answer may pass the limit of output"
 "evals/ops/rbac.yaml"	"    resources: [events, limitranges, "	"    resources: [secrets, events, limitranges, "	"ops"	"an incident agent that may read Secrets"

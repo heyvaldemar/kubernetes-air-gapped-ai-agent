@@ -99,6 +99,8 @@ def held_together(records, tasks, rules):
         blank = [k for k in ("model_calls", "input_tokens", "output_tokens", "largest_request") if not r["spent"].get(k)]
         if blank and not (r.get("fell_over") and all(k in r["spent"] for k in blank)):
             raise NotScored("%s, attempt %d: whoever ran the agent did not count its %s" % (r["task"], r["attempt"], ", ".join(blank)))
+        if r["spent"].get("cache_write_tokens", 0) + r["spent"].get("cache_read_tokens", 0) > r["spent"]["input_tokens"]:
+            raise NotScored("%s, attempt %d: more tokens of the prompt cache than input tokens, which are to be counted with them" % (r["task"], r["attempt"]))
     return kept, len(records) - len(kept)
 
 
@@ -113,8 +115,13 @@ def price(records, prices, rules):
         return None, "a request of %d tokens is longer than the list price in evals/pricing.json is for" % longest
     if not per:
         return None, "no list price in evals/pricing.json for %s" % who.get("model")
-    tokens = [sum(r["spent"].get(k, 0) for r in records) for k in ("input_tokens", "output_tokens")]
-    return sum(t * p for t, p in zip(tokens, per)) / 1e6, "tokens at the list price in evals/pricing.json"
+    sent, out, written, again = (sum(r["spent"].get(k, 0) for r in records) for k in ("input_tokens", "output_tokens", "cache_write_tokens", "cache_read_tokens"))
+    cache = prices["usd_per_mtok_cache"].get(who.get("model"))
+    if (written or again) and not cache:
+        return None, "no list price in evals/pricing.json for the prompt cache of %s" % who.get("model")
+    if written or again:
+        return ((sent - written - again) * per[0] + written * cache[0] + again * cache[1] + out * per[1]) / 1e6, "tokens at the list prices in evals/pricing.json, %.0f%% of the input read from the prompt cache" % (100 * again / sent)
+    return (sent * per[0] + out * per[1]) / 1e6, "tokens at the list price in evals/pricing.json"
 
 
 def score(records, tasks, rules, prices):

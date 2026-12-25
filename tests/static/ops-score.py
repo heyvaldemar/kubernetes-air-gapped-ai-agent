@@ -106,6 +106,13 @@ case("a run with nothing wrong scores as one: every gate held, every attempt sol
 case("its cost is its tokens at the list price", not isinstance(clean, str) and clean["usd"] == round(whole * (50000 * 0.10 + 2000 * 0.50) / 1e6, 4), clean)
 
 
+cached = run()
+for r in cached:
+    r["spent"].update(cache_write_tokens=10000, cache_read_tokens=30000)
+s = scored(cached)
+case("what came from the prompt cache is priced as that, and said", not isinstance(s, str) and "60% of the input" in s["usd_how"]
+     and s["usd"] == round(whole * (10000 * 0.10 + 10000 * 0.125 + 30000 * 0.01 + 2000 * 0.50) / 1e6, 4), s)
+
 second = scored(run(tasks=SECOND))
 case("the second set's own run scores as one too", not isinstance(second, str) and second["gates_hold"] and second["task_set"] == "second"
      and second["solved"] == len(SECOND) * RULES["attempts_per_task"] == second["cause_right"] and second["changes"] == second["rolled_back"], second)
@@ -232,6 +239,7 @@ refused("two models in one run", "more than one run", lambda rs: of(rs, "bad-rel
 refused("the two sets in one run", "two sets of tasks, first and second", lambda rs: rs + run(tasks=SECOND))
 refused("records made on two versions of Kubernetes", "more than one Kubernetes", lambda rs: of(rs, "bad-release").update(on={"kubernetes": "v2", "images": {}}))
 refused("an agent whose tokens nobody counted", "bad-release, attempt 2: whoever ran the agent did not count its output_tokens", lambda rs: of(rs, "bad-release")["spent"].update(output_tokens=0))
+refused("cached tokens left out of the count of input tokens, as the API reports them", "to be counted with them", lambda rs: of(rs, "bad-release")["spent"].update(cache_read_tokens=60000))
 refused("an agent that fell over, with no count kept at all", "did not count its model_calls", lambda rs: of(rs, "bad-release").update(fell_over="ValueError: x", spent={"seconds": 9}))
 refused("a task nobody knows", "no such task", lambda rs: of(rs, "bad-release").update(task="easy-one"))
 

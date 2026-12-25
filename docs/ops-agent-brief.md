@@ -36,7 +36,7 @@ A ceiling, not a measurement: every attempt stopped at its limit of tokens, at t
 | `claude-opus-5-6` | $2.80 | $100.80 | $100.80 |
 <!-- end -->
 
-The table holds only while no single request is longer than 100,000 tokens. Above that, Claude Haiku 5.5 costs five times as much for the whole request ([Anthropic's prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 25 December 2026); the other two models cost the same at any length. So the rules allow no longer one: the program that will run the agent has to ask before each request, and an attempt with a longer one is not solved and has no price in the score. The prices are without prompt caching and without the discount for batches.
+The table holds only while no single request is longer than 100,000 tokens. Above that, Claude Haiku 5.5 costs five times as much for the whole request ([Anthropic's prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 25 December 2026); the other two models cost the same at any length. So the rules allow no longer one: the program that will run the agent has to ask before each request, and an attempt with a longer one is not solved and has no price in the score. The table counts every token at its full price. An agent's requests repeat most of what the one before them said, and with a prompt cache the repeated part costs a tenth of the price on Haiku and a twentieth on the other two, so a real run should cost less. The score counts such tokens at the cache's price.
 
 The time of the person who approves is not in the table, and it may well be the larger cost. The machines are ordinary CI runners. A model that runs inside your own cluster has no price per token, only the time of the machine it runs on.
 

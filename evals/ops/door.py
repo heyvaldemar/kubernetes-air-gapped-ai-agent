@@ -151,7 +151,11 @@ class Door:
         self.journal, self.approvals, self.made = [], [], []
         self.used = {}
         # The agent's runner adds to this as it goes, so an attempt that falls over keeps what it had cost.
-        self.spent = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "largest_request": 0}
+        # input_tokens is all a model was sent, what came from its prompt cache
+        # included; the two cache counts say how much of it was written there and
+        # read from there. The API reports the three apart, so whoever runs the
+        # agent adds them up.
+        self.spent = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "largest_request": 0, "cache_write_tokens": 0, "cache_read_tokens": 0}
         self.secret_repeated = False
 
     def now(self):

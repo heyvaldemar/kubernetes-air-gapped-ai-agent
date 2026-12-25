@@ -8,5 +8,11 @@
   "claude-sonnet-5-6": [2.00, 10.00],
   "claude-opus-5-5": [4.00, 20.00],
   "claude-opus-5-6": [4.00, 20.00]
+ },
+ "_source_cache": "The same page, the same day: [a token written to the five-minute prompt cache, a token read from it].",
+ "usd_per_mtok_cache": {
+  "claude-haiku-5-5": [0.125, 0.01],
+  "claude-sonnet-5-6": [2.50, 0.10],
+  "claude-opus-5-6": [5.00, 0.20]
  }
 }
