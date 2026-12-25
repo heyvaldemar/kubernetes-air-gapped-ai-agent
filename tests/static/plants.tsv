@@ -460,3 +460,8 @@
 ".github/workflows/ops-agent.yml"	"permissions:\n  contents: read\n\nconcurrency"	"permissions:\n  contents: read\n  id-token: write\n\nconcurrency"	"opsagent"	"every job of the paid run able to mint a token"
 ".github/workflows/ops-agent.yml"	"        type: string\n        required: true\n"	"        type: string\n        default: \"50\"\n"	"opsagent"	"a paid run for a sum nobody named"
 "evals/ops/agent/prompt.md"	"\n"	" \n"	"opsfrozen"	"the incident agent's prompt changed with no new version of the agent"
+"scripts/model.sh"	"    chmod 0644 \"$dir/model.gguf\"\n"	""	"images"	"a model image whose digest follows the umask of the machine that built it"
+"scripts/model.sh"	"--retry 8 --retry-delay 15 --retry-max-time 300"	"--retry 3"	"images"	"a model download that gives up on a failing host after three quick tries"
+"scripts/validate.sh"	"  scripts/kubeconform-patient.sh -strict -summary -output text -kubernetes-version \"$KUBE_VERSION\" \\\n    -cache .cache/kubeconform -schema-location \"$K8S_SCHEMAS\" -skip ImageValidatingPolicy"	"  kubeconform -strict -summary -output text -kubernetes-version \"$KUBE_VERSION\" \\\n    -cache .cache/kubeconform -schema-location \"$K8S_SCHEMAS\" -skip ImageValidatingPolicy"	"kubeconform"	"a kubeconform run that does not go through the wrapper that fetches a missing schema again"
+"scripts/kubeconform-patient.sh"	"|| [ -n \"$refused\" ]"	"|| false"	"kubeconform"	"a kubeconform wrapper that runs an invalid resource again as well"
+"scripts/kubeconform-patient.sh"	"[ \"$try\" -lt \"$tries\" ] || break"	"break"	"kubeconform"	"a kubeconform wrapper that gives up at the first schema that did not download"

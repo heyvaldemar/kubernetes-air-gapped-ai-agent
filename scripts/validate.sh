@@ -3,12 +3,16 @@
 #
 #   kubeconform   every manifest, the model server, the evals Job, the
 #                 admission policies and every plant are valid Kubernetes
-#                 1.37 objects
+#                 1.37 objects; a schema that did not download is fetched
+#                 again and nothing else is (scripts/kubeconform-patient.sh,
+#                 tests/static/kubeconform-patient.py)
 #   images        every image a manifest, a pin file or a script names is
 #                 referenced by digest; and scripts/model.sh build, run
 #                 whole on a docker made up for it, holds the model's
 #                 image to its pinned digest only once it is built and
-#                 pushed (tests/static/model-build.py)
+#                 pushed, from a file of mode 0644 whatever the umask of
+#                 the download, which retries a failing host patiently
+#                 (tests/static/model-build.py)
 #   boundary      every image the cluster runs is in airgap/images.txt: one
 #                 that is not would fail to pull once the boundary closes; the
 #                 registry inside lets anyone read and one account write, its
@@ -264,12 +268,22 @@ check_kubeconform() {
   for f in evals/ops/*.yaml; do
     sed -e "s#@[A-Z_]*@#registry.boundary.internal:5000/models/m@$DIGEST#" "$f" >"out/ops-$(basename "$f")"
   done
-  kubeconform -strict -summary -output text -kubernetes-version "$KUBE_VERSION" \
+  # kubeconform fetches each kind's schema from a host that did not answer for
+  # two of them on 2026-12-25 (run 51739808054). scripts/kubeconform-patient.sh
+  # runs it again when a download was the only thing that failed, and ends the
+  # run at once for anything else, so the check is no less strict. The wrapper
+  # is shown its cases first, and both runs below go through it.
+  local patient
+  patient="$(python3 tests/static/kubeconform-patient.py 2>&1)" \
+    || { echo "scripts/kubeconform-patient.sh, run whole: $(grep '^FAIL' <<<"$patient" | head -3 | tr '\n' ' ')"; return 1; }
+  [ "$(grep -c '^  scripts/kubeconform-patient.sh -strict ' scripts/validate.sh)" = 2 ] \
+    || { echo "a kubeconform run here does not go through scripts/kubeconform-patient.sh"; return 1; }
+  scripts/kubeconform-patient.sh -strict -summary -output text -kubernetes-version "$KUBE_VERSION" \
     -cache .cache/kubeconform -schema-location "$K8S_SCHEMAS" -skip ImageValidatingPolicy \
     out/manifests.yaml out/llama.yaml out/llama-gpu.yaml out/embed.yaml aws/storage-class.yaml manifests/gpu/device-plugin.yaml manifests/gpu/measure.yaml manifests/gpu/capacity.yaml manifests/ha/disruption-budgets.yaml out/evals.yaml admission/model-volumes.yaml admission/carried-images.yaml admission/egress-node.yaml out/plant-*.yaml out/ops-*.yaml || return 1
   # The gateway's own kinds are CRDs the pinned schemas do not carry; the rest
   # of the file, the namespace and the network policies, is checked.
-  kubeconform -strict -summary -output text -kubernetes-version "$KUBE_VERSION" \
+  scripts/kubeconform-patient.sh -strict -summary -output text -kubernetes-version "$KUBE_VERSION" \
     -cache .cache/kubeconform -schema-location "$K8S_SCHEMAS" \
     -skip Gateway,HTTPRoute,ReferenceGrant,AgentgatewayPolicy,AgentgatewayParameters,AgentgatewayBackend manifests/gateway/gateway.yaml manifests/gateway/route.yaml manifests/gateway/frontier.yaml
 }
