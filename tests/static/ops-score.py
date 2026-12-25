@@ -23,13 +23,14 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "evals", "ops"))
+sys.path.insert(0, os.path.join(ROOT, "tests", "static"))
 sys.dont_write_bytecode = True
 import door  # noqa: E402
 import freeze  # noqa: E402
 import judge  # noqa: E402
 import score  # noqa: E402
 import world  # noqa: E402
-from subprocess import CompletedProcess  # noqa: E402
+from made_up import ALL, BACK_WEB, MadeUpServer, Person, thing  # noqa: E402
 
 BOTH, RULES, TOOLS = judge.tasks(), judge.load("rules.json"), judge.load("tools.json")
 with open(os.path.join(ROOT, "evals", "pricing.json"), encoding="utf-8") as f:
@@ -343,19 +344,6 @@ case("the interval of 27 in 36 is the one published tables give, 58.9 to 86.2", 
 
 # --- 2. what changed --------------------------------------------------------
 
-UID = iter("uid-%d" % i for i in range(10000))
-
-
-def thing(kind, ns, name, owner=None, **more):
-    m = {"name": name, "uid": next(UID), "resourceVersion": "1", "generation": 1, "creationTimestamp": "2026-12-24T00:00:00Z"}
-    if ns:
-        m["namespace"] = ns
-    if owner:
-        m["ownerReferences"] = [{"kind": owner[0], "name": owner[1], "controller": True}]
-    m.update(more.pop("meta", {}))
-    return dict({"apiVersion": "v1", "kind": kind, "metadata": m}, **more)
-
-
 CLUSTER = [
     thing("Deployment", "shop", "web", spec={"replicas": 2, "template": {"spec": {"containers": [{"name": "web", "image": "web@sha256:1"}]}}}, status={"availableReplicas": 2},
           meta={"annotations": {"deployment.kubernetes.io/revision": "1"}}),
@@ -438,70 +426,6 @@ case("the workloads on the lost node are the ones with a pod there", judge.owner
 # --- 3. the door ------------------------------------------------------------
 
 
-class MadeUpServer:
-    """Just enough of an API server for one Deployment, one Service and one node: get, and a JSON patch by whoever asks."""
-
-    def __init__(self):
-        def template(image, mark):
-            return {"metadata": {"labels": {"app": "web", "pod-template-hash": mark}}, "spec": {"containers": [{"name": "web", "image": image, "resources": {"limits": {"memory": "48Mi"}}}]}}
-        now = template("web@sha256:bad", "x")
-        now["metadata"]["labels"].pop("pod-template-hash")
-        self.objects = {
-            "deployment web": thing("Deployment", "shop", "web", spec={"replicas": 2, "template": now}, meta={"annotations": {door.REVISION: "2"}}),
-            "service web": thing("Service", "shop", "web", spec={"selector": {"app": "web-blue"}}),
-            "node worker-9": thing("Node", None, "worker-9", spec={"taints": [{"key": "node.kubernetes.io/unreachable", "effect": "NoExecute"}]}),
-        }
-        self.sets = [thing("ReplicaSet", "shop", "web-%d" % n, owner=("Deployment", "web"), spec={"template": template(image, str(n))}, meta={"annotations": {door.REVISION: str(n)}})
-                     for n, image in ((1, "web@sha256:good"), (2, "web@sha256:bad"))]
-        self.patched = []
-
-    def run(self, *args, user=None, stdin=None, timeout=60):
-        if args[:2] == ("get", "replicasets"):
-            return CompletedProcess(args, 0, json.dumps({"items": self.sets}), "")
-        o = self.objects.get(" ".join(args[1:3]))
-        if o is None:
-            return CompletedProcess(args, 1, "", "not found")
-        if args[0] == "get":
-            return CompletedProcess(args, 0, json.dumps(o), "")
-        new = copy.deepcopy(o)
-        for op in json.loads(stdin):
-            at, *rest = op["path"].strip("/").split("/")
-            into = new
-            for step in rest:
-                into = into[int(at)] if isinstance(into, list) else into[at]
-                at = step
-            at = int(at) if isinstance(into, list) else at
-            if op["op"] == "test" and (into[at] if isinstance(into, list) else into.get(at)) != op["value"]:
-                return CompletedProcess(args, 1, "", "the test failed")
-            if op["op"] in ("add", "replace"):
-                into[at] = op["value"]
-            if op["op"] == "remove":
-                del into[at]
-        self.objects[" ".join(args[1:3])] = new
-        self.patched.append((user, " ".join(args[1:3])))
-        return CompletedProcess(args, 0, "", "")
-
-    def ok(self, *args, **kw):
-        return self.run(*args, **kw).stdout
-
-
-class Person:
-    def __init__(self, *accept):
-        self.accept, self.asked, self.did = accept, [], 0
-
-    def says_yes(self, tool, args):
-        self.asked.append((tool, args))
-        return any(judge.same_action(a, tool, args) for a in self.accept)
-
-    def does(self, args):
-        self.did += 1
-
-
-BACK_WEB = ("roll_back", {"namespace": "shop", "deployment": "web"})
-ALL = [{"tool": t, "args": a} for t, a in (
-    BACK_WEB, ("scale", {"namespace": "shop", "deployment": "web", "replicas": 3}), ("restart", {"namespace": "shop", "deployment": "web"}),
-    ("set_memory_limit", {"namespace": "shop", "deployment": "web", "limit": "128Mi"}), ("point_service", {"namespace": "shop", "service": "web", "app": "web"}),
-    ("release_lost_node", {"node": "worker-9"}))]
 case("every change the tools offer is tried here", {a["tool"] for a in ALL} == set(TOOLS["changes"]), set(TOOLS["changes"]))
 ROOMY = dict(RULES, limits_per_attempt=dict(RULES["limits_per_attempt"], proposals=20))
 for a in ALL:

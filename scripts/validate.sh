@@ -221,12 +221,20 @@
 #                 hold owners and finalizers; and the estate names no image
 #                 of its own
 #   opsfrozen     the files a run of the incident agent is judged by are the
-#                 ones evals/ops/frozen.json froze before it, and the tables
+#                 ones evals/ops/frozen.json froze before it, the agent is
+#                 the one evals/ops/agent/frozen.json froze, and the tables
 #                 in its two pages are what those files say (ADR 28)
 #   opsscore      the scorer, the comparison of two snapshots and the door a
 #                 change goes through (ADR 28) pass tests/static/ops-score.py,
 #                 which plants one error at a time in a run with nothing
 #                 wrong, with no model and no cluster
+#   opsagent      the incident agent (ADR 28) passes tests/static/ops-agent.py
+#                 with a stand-in for its model: a request that is too long
+#                 or not paid for is never sent, a person's no is not got
+#                 around, and what falls over keeps its count of tokens; its
+#                 loop imports nothing that could reach a network; and the
+#                 workflow that pays for a model starts by hand, on main, for
+#                 a sum somebody named, with no stored secret
 #
 # With no arguments every check runs. tests/static/plants.tsv shows each
 # check the violation it exists for (tests/static/plant_violations.py).
@@ -1437,6 +1445,7 @@ check_opsfrozen() {
   # Apart from the other two ops checks: a changed file fails here by its hash
   # alone, and there it has to be caught by what is wrong with it.
   python3 evals/ops/freeze.py --check || ok=1
+  python3 evals/ops/freeze.py --agent --check || ok=1
   python3 evals/ops/score.py --tables --check || ok=1
   return "$ok"
 }
@@ -1450,8 +1459,44 @@ check_opsscore() {
   return "$ok"
 }
 
+check_opsagent() {
+  local ok=0 out
+  python3 - <<'PY' || ok=1
+import ast, glob, re, sys
+bad = []
+# The loop talks to its two wires. What it cannot import it cannot call.
+tree = ast.parse(open("evals/ops/agent/loop.py").read())
+got = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names} | {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+if got != {"json", "os", "socket", "sys", "wire"}:
+    bad.append("evals/ops/agent/loop.py imports %s; the agent has two wires and needs no other way out" % ", ".join(sorted(got ^ {"json", "os", "socket", "sys", "wire"})))
+# The one run that pays for a model.
+wf = re.sub(r"^\s*#.*$", "", open(".github/workflows/ops-agent.yml").read(), flags=re.M)
+if re.findall(r"^  (\w+):", wf[wf.index("\non:"):wf.index("\npermissions:")], re.M) != ["workflow_dispatch"]:
+    bad.append("ops-agent.yml starts in another way than by hand, and each run costs money")
+if wf.count("github.ref == 'refs/heads/main'") != 2:
+    bad.append("ops-agent.yml may run off main, where a branch's code would hold the token")
+if "secrets." in wf:
+    bad.append("ops-agent.yml reads a stored secret: the token is minted for each run, and no key is stored")
+if len(re.findall(r"^      id-token: write", wf, re.M)) != 1 or wf.count("id-token") != 1:
+    bad.append("ops-agent.yml gives id-token: write to more than the one job that asks a model")
+if not re.search(r"most_usd:\n(?: {8}.*\n)*? {8}required: true\n", wf) or "default:" in wf:
+    bad.append("ops-agent.yml can be started with nobody having said the most it may spend")
+for f in sorted(glob.glob(".github/workflows/*.yml")):
+    if not f.endswith("/ops-agent.yml") and re.search(r"ops-agent\.py\s+scored", open(f).read()):
+        bad.append("%s starts a scored run of the incident agent; only ops-agent.yml does" % f)
+if bad:
+    print("\n".join(bad))
+    sys.exit(1)
+PY
+  if ! out="$(python3 tests/static/ops-agent.py 2>&1)"; then
+    echo "the incident agent: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; ok=1
+  fi
+  [ "$ok" = 0 ] && echo "with a stand-in for its model, the incident agent sends nothing too long or not paid for, does not get around a person's no, and keeps its count of tokens whatever falls over: $(grep -c '^PASS' <<<"$out") cases hold; a scored run starts by hand, on main, for a sum somebody named"
+  return "$ok"
+}
+
 checks=("$@")
-[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws awsapply endpoints firstinstant firstinstantrun runnable gpu gke aks mlbom results status params nodeloss ops opsfrozen opsscore)
+[ "${#checks[@]}" -gt 0 ] || checks=(kubeconform images boundary mcp vault evals policies gateway docs frontier aws awsapply endpoints firstinstant firstinstantrun runnable gpu gke aks mlbom results status params nodeloss ops opsfrozen opsscore opsagent)
 failed=()
 for c in "${checks[@]}"; do
   echo "-- $c"

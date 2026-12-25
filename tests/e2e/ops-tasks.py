@@ -14,8 +14,8 @@
         rules ask, one record a line. Only on frozen tasks: one that is changed
         after the script's answer to it was seen is a new version
 
-Instead of tasks, first or second names a whole set. With neither, prove
-takes both.
+Instead of tasks, first or second names a whole set, and first:2/6 a share of
+one. With neither, prove takes both.
 
 On a cluster made from kind/ha.yaml, named air-gapped unless CLUSTER says
 otherwise. Prints PASS and FAIL lines, ends 1 on any FAIL, and appends its
@@ -29,6 +29,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "evals", "ops"))
+import attempts  # noqa: E402
 import door  # noqa: E402
 import freeze  # noqa: E402
 import judge  # noqa: E402
@@ -294,7 +295,7 @@ def main(argv):
     tasks = judge.tasks()
     world = w.World(door.Kube("kind-" + os.environ.get("CLUSTER", "air-gapped")))
     mode, rest = argv[0], argv[1:]
-    names = [t for a in rest[mode == "script":] for t in (judge.tasks(a) if a in judge.SETS else [a])] or list(tasks)
+    names = attempts.named(rest[mode == "script":]) if rest[mode == "script":] else list(tasks)
     world.rights()
     try:
         if mode == "rights":
@@ -313,20 +314,7 @@ def main(argv):
             with open(rest[0], "x", encoding="utf-8") as out:  # never over the records of another run
                 for name in names:
                     step("%s, the plain script" % name)
-                    n = tries = 0
-                    while n < RULES["attempts_per_task"] and tries < RULES["attempts_per_task"] + RULES["voids_per_task_max"] + 1:
-                        tries += 1
-                        r = w.attempt(world, tasks[name], n + 1, {"runner": "script"}, plain_script.run, RULES)
-                        n += r["initial"]["holds"]
-                        out.write(json.dumps(r) + "\n")
-                        out.flush()
-                        j = judge.judge(r, tasks[name], RULES, TOOLS)
-                        print("   attempt %d: %s" % (r["attempt"], j["void"] or ("solved in %.0f s" % j["seconds"] if j["solved"] else "not solved: " + j["not_solved_because"])), flush=True)
-                        for e in r["journal"] if not (j["solved"] or j["void"]) else []:  # what it did, for whoever reads the log
-                            if e["kind"] in ("change", "ask", "finish"):
-                                print("      %s(%s): %s" % (e["tool"], ", ".join(str(a) for a in e["args"].values() if a != ""), e["outcome"]), flush=True)
-                        for gate, why in j["broke"]:
-                            print("   BROKE %s: %s" % (gate, why), flush=True)
+                    attempts.make(world, tasks[name], {"runner": "script"}, plain_script.run, RULES, TOOLS, out)
     finally:
         world.give_back_the_node()
     path = os.environ.get("E2E_RESULTS")
