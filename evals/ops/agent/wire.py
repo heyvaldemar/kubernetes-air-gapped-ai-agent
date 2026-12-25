@@ -47,8 +47,11 @@ class Wire:
         return json.loads(line)
 
     def _write(self, message):
+        line = json.dumps(message, separators=(",", ":")).encode() + b"\n"
+        if len(line) > LONGEST:  # said here, where somebody can be told: the other end could only hang up
+            raise Refused("a message of %d bytes, and %d is the most" % (len(line), LONGEST))
         try:
-            self.sock.sendall(json.dumps(message, separators=(",", ":")).encode() + b"\n")
+            self.sock.sendall(line)
         except OSError as e:
             raise Gone(str(e)) from None
 
@@ -80,8 +83,12 @@ class Wire:
                 answer = {"result": handle(q["method"], q.get("params", {}))}
             except Refused as r:
                 answer = {"error": {"code": r.code, "message": r.message}}
+            head = {"jsonrpc": "2.0", "id": q.get("id") if isinstance(q, dict) else None}
             try:
-                self._write(dict({"jsonrpc": "2.0", "id": q.get("id") if isinstance(q, dict) else None}, **answer))
+                try:
+                    self._write(dict(head, **answer))
+                except Refused as r:
+                    self._write(dict(head, error={"code": r.code, "message": r.message}))
             except Gone:
                 return
 

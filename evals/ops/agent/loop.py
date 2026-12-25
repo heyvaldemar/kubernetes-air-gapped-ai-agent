@@ -53,19 +53,23 @@ class Agent:
     def _asked(self, most):
         body = {"model": self.given["model"], "max_tokens": most, "system": self.given["prompt"], "tools": self.offered, "messages": self.messages,
                 "thinking": {"type": "adaptive"}, "output_config": {"effort": self.settings["effort"]}, "cache_control": {"type": "ephemeral"}}
+        return self._of_the_gate("messages", body=body)["message"]
+
+    def _of_the_gate(self, method, **params):
         try:
-            return self.model.ask("messages", {"body": body})["message"]
+            return self.model.ask(method, params)
         except Refused as r:
             raise Ended("no further request: " + r.message) from None
 
     def _answer(self):
         """The model's next answer, whole. One that was cut off is thrown away,
         with whatever call it was in the middle of, and asked for again with
-        more room, as far as the settings go."""
+        more room, as far as the settings and the attempt's tokens go. How much
+        room there is, is for the gate to say."""
         had = 0
-        for most in self.settings["max_tokens"]:
-            most = min(most, self.model.ask("left")["to_write"])  # near the end of its tokens an answer can still be a short one
-            if most <= had:
+        for most in (*self.settings["max_tokens"], self.settings["max_tokens"][-1]):
+            most = self._of_the_gate("room", most=most, had=had)["tokens"]
+            if not most:
                 break
             had, answer = most, self._asked(most)
             if answer["stop_reason"] != "max_tokens":

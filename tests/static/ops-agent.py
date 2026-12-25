@@ -18,6 +18,7 @@ Prints PASS or FAIL a line, and ends 1 on any FAIL.
 """
 import contextlib
 import copy
+import faulthandler
 import http.client
 import http.server
 import importlib.util
@@ -59,6 +60,7 @@ ALERT = {"alertname": "ServiceNotAnswering", "namespace": "shop", "workload": "w
 SCALE = ALL[1]
 DIR = tempfile.mkdtemp(prefix="ops-agent-")
 failed = 0
+faulthandler.dump_traceback_later(180, exit=True)  # a case that waits for ever is a case that failed
 
 
 def case(name, ok, seen=""):
@@ -83,9 +85,9 @@ class Played:
     """One attempt with a stand-in, and everything that came of it."""
     n = 0
 
-    def __init__(self, *steps, person=None, most=1.0, secret="", rules=RULES, how=None, server=None, length=None, billed=None, ledger=None):
+    def __init__(self, *steps, person=None, most=1.0, secret="", rules=RULES, how=None, server=None, length=None, billed=None, wrong=None, ledger=None, api=StandIn):
         Played.n += 1
-        self.model, self.server, self.person = StandIn(*steps, length=length, billed=billed), server or MadeUpServer(), person or Person(SCALE)
+        self.model, self.server, self.person = api(*steps, length=length, billed=billed, wrong=wrong), server or MadeUpServer(), person or Person(SCALE)
         self.ledger = ledger or gate.Ledger(os.path.join(DIR, "ledger-%d" % Played.n), most, PRICE, DEAR)
         self.slept = []
         Played.now = self
@@ -270,6 +272,19 @@ class Gives(Person):
         return True
 
 
+class Late(Person):
+    """A person who says yes to an agent that is gone by then."""
+
+    def says_yes(self, tool, args):
+        agent = next(proc for c, _, proc in reversed(started) if c[3].endswith("loop.py"))
+        agent.kill()
+        agent.wait()
+        time.sleep(0.3)
+        return True
+
+
+p = Played([scale()], [finish()], person=Late())
+case("an agent that dies while a person is asked has lost its attempt, and the yes changes nothing", isinstance(p.error, run.AgentEnded) and p.runner.stopped == "" and p.server.patched == [], p)
 p = Played([scale()], [finish()], person=Gives())
 case("when the desk dies while a person is asked, nothing is changed and the run stops: that was not the agent", p.server.patched == [] and isinstance(p.error, gate.Stop) and "the kit broke" in p.runner.stopped, p)
 
@@ -328,15 +343,32 @@ case("an agent killed in the middle of a request keeps the count of it, answer a
 case("and what it was in the middle of asking for is not done", p.server.patched == [] and p.person.asked == [], p)
 p = Played([look()], kills_the_agent((500, {}, {})), [finish()])
 case("nothing more is sent for an agent that is gone, not even the same request again", len(p.model.requests) == 2 == p.spent["model_calls"] and p.model.steps != [] and isinstance(p.error, run.AgentEnded), p)
+p = Played(lambda body: kills_the_agent(None)(body) or time.sleep(2) or [scale()], how={"person_waits": 1})
+case("a request still on its way when the attempt is given back is in it at its most, its length too", isinstance(p.error, run.AgentEnded) and p.spent["model_calls"] == 1
+     and p.spent["output_tokens"] == HOW["max_tokens"][0] and p.spent["largest_request"] == p.spent["input_tokens"] > p.model.length(p.model.requests[0]), p)
+
+
+class SlowLog(MadeUpServer):
+    def run(self, *args, **kw):
+        if args[0] == "logs":
+            time.sleep(1.5)
+        return super().run(*args, **kw)
+
+
 was_grace, run.GRACE = run.GRACE, 0
-p = Played(lambda body: time.sleep(1.5) or [scale()], rules=dict(RULES, limits_per_attempt=dict(LIMITS, seconds=1)))
+ONE_SECOND = dict(RULES, limits_per_attempt=dict(LIMITS, seconds=1))
+p = Played([calls("read_logs", namespace="shop", pod="web-1"), scale()], [finish()], server=SlowLog(), rules=ONE_SECOND)
+case("an agent that does not come to an end is ended, and what it still wanted is not done", isinstance(p.error, run.AgentEnded) and "still going" in str(p.error) and p.runner.stopped == "" and p.server.patched == [], p)
+p = Played(lambda body: time.sleep(1.5) or [scale()], rules=ONE_SECOND)
+case("where it was the API that had not answered, the run stops", isinstance(p.error, gate.Stop) and "the API had not answered" in p.runner.stopped and p.server.patched == [] and p.spent["model_calls"] == 1, p)
 run.GRACE = was_grace
-case("an agent that does not come to an end is ended, and what it was waiting for is not done", isinstance(p.error, run.AgentEnded) and "still going" in str(p.error) and p.server.patched == [] and p.spent["model_calls"] == 1, p)
 p = Played([look()], gate.Unanswered("TimeoutError"), [finish()], length=lambda body: 5000)
 at_most = p.ledger.at_most(5150, HOW["max_tokens"][0])
 case("an answer that never came is counted at its most, in the attempt and in dollars", p.error is None and p.spent["model_calls"] == 3 and p.spent["unanswered"] == 1
      and p.spent["input_tokens"] == 5000 + 5150 + 5000 and p.spent["output_tokens"] > HOW["max_tokens"][0]
      and abs(gate.Ledger.read(p.ledger.path) - at_most - sum(u["usd"] for u in p.runner.transcript[0]["calls"])) < 1e-12, p)
+by_score = score.price([{"who": {"runner": "agent", "model": MODEL}, "spent": p.spent}], PRICES, RULES)[0]
+case("and the scorer prices it as the ledger does", abs(gate.Ledger.read(p.ledger.path) - by_score) < 1e-9, (gate.Ledger.read(p.ledger.path), by_score))
 
 DIES = """
 import os, signal, sys
@@ -408,6 +440,8 @@ case("a request the API calls wrong stops the run, and no token is repeated with
 p = Played(("refusal", []))
 case("a model that declines ends the attempt, and the asking is paid for", isinstance(p.error, run.AgentEnded) and "refusal" in str(p.error) and p.spent["model_calls"] == 1 and p.runner.stopped == "" and p.server.patched == [], p)
 case("one that declines before it has written a word is an answer, not a missing count", p.spent["output_tokens"] == 0 and p.spent["input_tokens"] > 0 and p.runner.transcript[0]["calls"][0]["stop_reason"] == "refusal", p)
+p = Played((200, {}, {"content": [], "stop_reason": "refusal", "usage": {"input_tokens": 0, "output_tokens": 0}}))
+case("nor is one whose asking cost nothing at all", isinstance(p.error, run.AgentEnded) and "refusal" in str(p.error) and p.runner.stopped == "" and p.spent["model_calls"] == 1, p)
 
 
 def later(seconds, then):
@@ -433,6 +467,45 @@ p = Played(later(100, GONE), later(200, [look()]), [finish("not_solved", "unknow
 case("control: an attempt that has time left after it goes on", p.error is None and p.spent["waited_for_the_api"] >= 100, p)
 p = Played([look()], later(700, [look()]), [finish()])
 case("control: a model that takes the attempt's whole time to answer has lost it", isinstance(p.error, run.AgentEnded) and "the time of this attempt is up" in str(p.error) and p.runner.stopped == "", p)
+p = Played([look()], (500, {}, {}), (500, {}, {}), ("max_tokens", []), [finish()], rules=dict(RULES, limits_per_attempt=dict(LIMITS, output_tokens=2 * HOW["max_tokens"][0] + 4200)))
+case("nor by one that used up the room for its last answer", isinstance(p.error, gate.Stop) and "what the next answer needed" in p.runner.stopped, p)
+p = Played(("max_tokens", []), [finish()], rules=dict(RULES, limits_per_attempt=dict(LIMITS, output_tokens=HOW["max_tokens"][0] + 1000)))
+case("control: an agent that used up that room by itself has lost it", isinstance(p.error, run.AgentEnded) and "cut off at %d" % HOW["max_tokens"][0] in str(p.error) and p.runner.stopped == "", p)
+
+
+class SlowToken(StandIn):
+    def ready(self):
+        Played.now.door.start -= 30
+
+
+p = Played(*[[look()]] * 29, api=SlowToken)
+case("nor by the time it takes to get a token", isinstance(p.error, gate.Stop) and "s went into waiting for it" in p.runner.stopped and p.spent["waited_for_the_api"] >= 570, p)
+
+# What the model wrote, and the API does not take back.
+p = Played([look(), calls("functions.look", kind="nodes")], [finish()], wrong=lambda body: "tool_use.name: made up" if "functions.look" in json.dumps(body["messages"]) else "")
+case("an answer the API will not take back ends the attempt, and not the run", isinstance(p.error, run.AgentEnded) and "does not take back what the model wrote" in str(p.error) and p.runner.stopped == ""
+     and len(p.model.requests) == 1 and p.model.counted == 3, p)
+LIMIT = "You have reached your specified workspace API usage limits"
+p = Played([look()], [finish()], wrong=lambda body: LIMIT if Played.now.model.requests else "")
+case("an account that may spend no more says the same 400, and stops the run", isinstance(p.error, gate.Stop) and LIMIT in p.runner.stopped and len(p.model.requests) == 1, p)
+p = Played([finish()], wrong=lambda body: "made up")
+case("so does a first request the API calls wrong: no model has written anything yet", isinstance(p.error, gate.Stop) and "made up" in p.runner.stopped and p.model.requests == [], p)
+p = Played(("max_tokens", []), [finish()], wrong=lambda body: "made up" if Played.now.model.counted == 2 else "")
+case("and one it took before, turned away the second time", isinstance(p.error, gate.Stop) and "made up" in p.runner.stopped, p)
+p = Played((200, {}, {"content": [], "stop_reason": "end_turn", "usage": {"input_tokens": 5000, "output_tokens": 0}}), [finish("not_solved", "unknown")])
+case("a model that has nothing to say is reminded, and stops nothing", p.error is None and p.runner.stopped == "" and p.spent["model_calls"] == 2, p)
+p = Played((200, {}, {"content": [says("x")], "stop_reason": "end_turn", "usage": {"input_tokens": 5000, "output_tokens": 0}}))
+case("words that are said to have cost nothing are a count that is missing", isinstance(p.error, gate.Stop) and "did not say what" in p.runner.stopped, p)
+nest = "x"
+for _ in range(150):
+    nest = [nest]
+p = Played([calls("look", kind=nest)], [finish()])
+case("an answer nested past all reading ends the attempt, is paid for, and is not carried further", isinstance(p.error, run.AgentEnded) and "nested too deep" in str(p.error) and p.runner.stopped == ""
+     and p.spent["model_calls"] == 1 and p.spent["unanswered"] == 0 and gate.Ledger.read(p.ledger.path) > 0 and "nested too deep" in json.dumps(p.runner.transcript[0]["messages"]), p)
+p = Played(gate.TooDeep(), [finish()])
+case("so does one nested so deep that its price cannot be read: it is counted at its most", isinstance(p.error, run.AgentEnded) and "nested too deep" in str(p.error) and p.runner.stopped == ""
+     and p.spent["output_tokens"] == HOW["max_tokens"][0] and p.spent["largest_request"] == p.spent["input_tokens"] > 0, p)
+
 p = Played([look()], [finish()], length=lambda body: 98900, billed=lambda body: 100001)
 u = p.runner.transcript[0]["calls"][0]
 case("a request the API counted as short and billed as long is on paper at the long price, and stops the run", isinstance(p.error, gate.Stop) and "billed it at 100001" in p.runner.stopped
@@ -474,9 +547,11 @@ def over_http(reply):
             self.sock = mine
     t = threading.Thread(target=lambda: (Handler(theirs, ("", 0), None), theirs.close()), daemon=True)
     t.start()
+    api = gate.Anthropic(lambda: "a-made-up-token", lambda: Connection("api"))
+    api.ready()
     try:
-        return gate.Anthropic(lambda: "a-made-up-token", lambda: Connection("api")).send("/v1/messages", {"model": MODEL}), seen
-    except (gate.NotSent, gate.Unanswered) as e:
+        return api.send("/v1/messages", {"model": MODEL}), seen
+    except (gate.NotSent, gate.Unanswered, gate.TooDeep) as e:
         return e, seen
     finally:
         t.join(5)
@@ -501,6 +576,19 @@ got, _ = over_http(lambda h: h.close_connection)
 case("an answer that breaks off is one that never came", isinstance(got, gate.Unanswered), got)
 got, _ = over_http(says_so(200, b'{"stop_reason": '))
 case("and so is a good one that cannot be read", isinstance(got, gate.Unanswered), got)
+
+
+got, _ = over_http(says_so(200, b'{"content": ' + b"[" * 200000 + b"]" * 200000 + b"}"))
+case("one that is nested too deep did come", isinstance(got, gate.TooDeep), got)
+got, _ = over_http(says_so(200, b'{"n": 12, "content": ' + b"9" * 5000 + b"}"))
+case("a number of thousands of digits is kept as text, and the rest is read", got[0] == 200 and got[2] == {"n": 12, "content": "9" * 5000}, str(got)[:200])
+sent = []
+api = gate.Anthropic(lambda: "t", lambda: types.SimpleNamespace(connect=lambda: None, close=lambda: None, request=lambda *a, **kw: sent.append(a)))
+try:
+    api.send("/v1/messages", {}, lambda: False)
+    case("a request nobody waits for any more does not leave, even with the connection made", False)
+except gate.NotSent:
+    case("a request nobody waits for any more does not leave, even with the connection made", sent == [], sent)
 
 
 def nowhere():
@@ -537,7 +625,8 @@ gives[:] = ["", "one"]
 case("a token exchange that fails once is tried again", who() == "one" and gives == [])
 clock.now += 400
 gives[:] = ["", "two"]
-case("while the old token is good, a renewal that fails stops nothing", who() == "one" and who() == "two")
+case("while the old token is good, a renewal that fails stops nothing", who() == "one")
+case("and is not tried again with every request, but a minute later", who() == "one" and gives == ["two"] and setattr(clock, "now", clock.now + 61) is None and who() == "two", gives)
 clock.now += 600
 gives[:] = [""] * 4
 try:
@@ -564,6 +653,9 @@ ok, text = t.call("look", {"kind": "secrets", "namespace": "shop"})
 case("a kind that is not on the list is refused, by name", not ok and "is not one of" in text, text)
 ok, text = t.call("read_logs", {"namespace": "shop", "pod": "web-1"})
 case("an empty log says that it is empty", ok and text == "The log is empty.", text)
+server.log = " \n\n"
+ok, text = t.call("read_logs", {"namespace": "shop", "pod": "web-1"})
+case("so does one of blank lines, which the API would not take", ok and text == "The log is empty.", text)
 server.log = "x" * 70000 + "the last line"
 ok, text = t.call("read_logs", {"namespace": "shop", "pod": "web-1"})
 case("of a long log the end is kept", ok and len(text) == 60000 and text.endswith("the last line"), len(text))
@@ -581,6 +673,20 @@ t = ToolServer(d, 60000)
 t.call("finish", {"verdict": "not_solved", "cause": "unknown", "note": ""})
 ok, text = t.call(SCALE["tool"], SCALE["args"])
 case("the tool server too takes nothing once the incident is closed, whatever loop asks", not ok and "the incident was finished" in text and server.patched == [] and d.journal[-1]["outcome"] == "refused", (text, d.journal))
+server = MadeUpServer()
+d = door.Door(server, Person(SCALE), RULES)
+t = ToolServer(d, 60000)
+d.start -= LIMITS["seconds"] + 1
+ok, text = t.call("look", {"kind": "deployments", "namespace": "shop"})
+case("once the time is up nothing is read any more, and the incident can still be closed", not ok and "the time of this attempt is up" in text and t.call("finish", {"verdict": "not_solved", "cause": "unknown", "note": ""})[0], text)
+a, b = wire.pair()
+a.settimeout(5)
+near, far = wire.Wire(a), wire.Wire(b)
+refuses("a message too long for the wire is refused by whoever sends it", "is the most", lambda: near.ask("tell", {"x": "x" * wire.LONGEST}))
+threading.Thread(target=far.serve, args=(lambda method, params: {"x": "x" * params["n"]},), daemon=True).start()
+refuses("so is an answer that is too long, and nobody hangs up", "is the most", lambda: near.ask("tell", {"n": wire.LONGEST}))
+case("control: the wire carries on after both", near.ask("tell", {"n": 3}) == {"x": "xxx"})
+near.close()
 server = MadeUpServer()
 server.log = "password made-up-1234"
 p = Played([calls("read_logs", namespace="shop", pod="web-1")], [finish("not_solved", "unknown", "the log says made-up-1234")], server=server, secret="made-up-1234")
@@ -619,7 +725,7 @@ every = [t for k in range(1, 7) for t in program.attempts.named(["second:%d/6" %
 case("six shares of a set are the set, each task once", sorted(every) == sorted(judge.tasks("second")), every)
 
 
-def a_run(api, most, *names):
+def a_run(api, most, *names, on=None):
     """program.scored on a world with nothing behind it, and what it left on disk."""
     Played.n += 1
     path = os.path.join(DIR, "run-%d" % Played.n)
@@ -628,7 +734,7 @@ def a_run(api, most, *names):
     try:
         page = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
         with contextlib.redirect_stdout(page):
-            ended = program.scored(MadeUpWorld(), MODEL, most, path, names, PRICE, {"version": "1.0", "set": "made-up"}, DEAR)
+            ended = program.scored(on or MadeUpWorld(), MODEL, most, path, names, PRICE, {"version": "1.0", "set": "made-up"}, DEAR)
     finally:
         world.time, program.gate = was, gate
     left = {"page": page.buffer.getvalue().decode()}
@@ -642,7 +748,7 @@ def a_run(api, most, *names):
 class Again(StandIn):
     """A stand-in that has a new conversation with each attempt."""
 
-    def send(self, where, body):
+    def send(self, where, body, wanted=None):
         if len(body["messages"]) == 1:
             self.before, self.cached = None, 0
         return super().send(where, body)
@@ -673,6 +779,67 @@ case("the ledger of the run is the sum of its attempts", abs(gate.Ledger.read(os
 ended, left = a_run(Again(*ONCE * 3), cost * 0.5 + 0.0021, "false-alarm")
 case("a run that is given less than the rules let it spend says so before it starts", "it may stop before its end" in left["page"], left["page"][:200])
 case("a run that reaches its limit in dollars stops there and says why", ended == 3 and "the run's limit is" in json.loads(left[".stopped"])["why"] and len(left[""].splitlines()) < 3, (ended, left.get(".stopped", "")[:200]))
+
+
+class NoAnswer(MadeUpServer):
+    """A server that does what it is told, and whose answer to one verb is lost."""
+
+    def __init__(self, verb):
+        super().__init__()
+        self.verb = verb
+
+    def run(self, *args, **kw):
+        r = super().run(*args, **kw)
+        return subprocess.CompletedProcess(args, 124, "", "no answer in 60 s") if args[0] == self.verb else r
+
+
+def world_with(**what):
+    made = MadeUpWorld()
+    vars(made).update(what)
+    return made
+
+
+ended, left = a_run(Again(*ONCE * 3), 1.0, "false-alarm", on=world_with(kube=NoAnswer("get")))
+why = json.loads(left[".stopped"])
+case("a kubectl that gives no answer stops the run, and is not told to the agent as a no", ended == 3 and "kubectl get deployments" in why["why"] and "no answer in 60 s" in why["why"] and left[""] == "" and why["cut_off"]["attempt"] == 1, (ended, left))
+
+
+def broken_play(*a):
+    raise subprocess.CalledProcessError(1, ["docker", "kill"])
+
+
+ended, left = a_run(Again(*ONCE * 3), 1.0, "false-alarm", on=world_with(play=broken_play))
+case("so does a kit that breaks while the incident is laid out, and it says why", ended == 3 and "CalledProcessError" in json.loads(left[".stopped"])["why"] and left[""] == "", (ended, left))
+shots = [MadeUpWorld().shot()]
+
+
+def second_shot_fails():
+    if not shots:
+        raise RuntimeError("kubectl get pods: made up")
+    return shots.pop()
+
+
+ended, left = a_run(Again(*ONCE * 3), 1.0, "false-alarm", on=world_with(shot=second_shot_fails))
+case("and a cluster that cannot be read afterwards, which is no change nobody asked for", ended == 3 and "could not be read after the attempt" in json.loads(left[".stopped"])["why"] and left[""] == "", (ended, left))
+kube = program.attempts.Watched(NoAnswer("patch"))
+d = door.Door(kube, Person(SCALE), RULES)
+try:
+    case("a change whose answer was lost is not called refused", False, d.change(SCALE["tool"], SCALE["args"]))
+except program.attempts.Lost as e:
+    case("a change whose answer was lost is not called refused", "kubectl patch deployment web" in str(e) and d.journal == [], (e, d.journal))
+try:
+    d.look("deployments")
+    case("and nothing more is asked for whoever handles it", False)
+except program.attempts.Lost:
+    case("and nothing more is asked for whoever handles it", True)
+real_time, world.time = world.time, types.SimpleNamespace(**dict(vars(time), sleep=lambda s: None))
+with contextlib.redirect_stdout(io.StringIO()):
+    got = program.attempts.make(world_with(kube=NoAnswer("get")), TASK, {"runner": "script"}, lambda the_door, alert: the_door.look("deployments"), RULES, TOOLS, io.StringIO())
+    logs = program.attempts.make(world_with(kube=NoAnswer("logs")), TASK, {"runner": "script"}, lambda the_door, alert: the_door.read_logs("shop", "web-1"), RULES, TOOLS, io.StringIO())
+world.time = real_time
+case("the plain script is not blamed for it either", got[0] == [] and "gave no answer" in got[2], got)
+case("control: a log that does not come is what a lost node looks like, and stops nothing", len(logs[0]) == 3 and logs[2] == "", logs)
+ended, left = a_run(Again(*ONCE * 3), cost * 0.5 + 0.0021, "false-alarm")
 torn = os.path.join(DIR, "torn")
 with open(torn, "w", encoding="utf-8") as f:
     f.write('{"most_usd": 1}\n{"hold": 1, "usd": 0.25}\n{"settled": 1, "us')

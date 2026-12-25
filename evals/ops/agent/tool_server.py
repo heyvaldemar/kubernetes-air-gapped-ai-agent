@@ -63,6 +63,8 @@ class ToolServer:
             return False, "Refused: there is no such tool."
         kind, tool = self.offered[name]
         why = "the incident was finished" if self.finished else judge.schema_refusal(tool["schema"], args)
+        if kind != "finish" and self.door.now() > self.door.rules["limits_per_attempt"]["seconds"]:
+            why = "the time of this attempt is up"
         if why:
             self.door._note(kind, name, args, "refused", why)
             return False, "Refused: %s." % why
@@ -77,7 +79,8 @@ class ToolServer:
         if outcome != "done":
             return False, "Could not be read: %s" % why
         if name == "read_logs":
-            return True, got[-self.longest:] or "The log is empty."
+            text = got[-self.longest:]
+            return True, text if text.strip() else "The log is empty."
         shown, size = [], 0
         for item in got:
             text = json.dumps(item, separators=(",", ":"), ensure_ascii=False)

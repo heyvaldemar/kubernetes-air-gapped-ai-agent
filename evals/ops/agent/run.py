@@ -70,7 +70,7 @@ class Runner:
         """How the agent's process ended. Raises whatever was not its doing."""
         gate = Gate(door, self.ledger, self.upstream, self.model, self.settings, self.rules, **({"sleep": self.sleep} if self.sleep else {}))
         server = ToolServer(door, self.settings["longest_answer"])
-        broke, open_wires, threads = [], [], []
+        broke, open_wires, threads, over = [], [], [], threading.Event()
 
         def new_wire():
             mine, theirs = wire.pair()
@@ -78,12 +78,15 @@ class Runner:
             return open_wires[-1], theirs
 
         def answers(on, handle):
-            """A service on its own thread. If it breaks, that is kept, and its wire is closed so that nobody waits on it."""
+            """A service on its own thread. If it breaks, that is kept, and its
+            wire is closed so that nobody waits on it. What it says once the
+            attempt is over is that the others are gone, and they were sent."""
             def serve():
                 try:
                     on.serve(handle)
                 except Exception as e:
-                    broke.append(e)
+                    if not (over.is_set() and isinstance(e, wire.Gone)):
+                        broke.append(e)
                     on.close()
             threads.append(threading.Thread(target=serve, daemon=True))
             threads[-1].start()
@@ -93,7 +96,7 @@ class Runner:
         tools, agent_tools = new_wire()
         model, agent_model = new_wire()
         desk = agent = hands = None
-        ended = "it did not say how it ended"
+        ended, late = "it did not say how it ended", ""
         with tempfile.TemporaryDirectory() as nowhere:
             try:
                 desk = subprocess.Popen([sys.executable, "-I", "-B", os.path.join(HERE, "approvals.py"), str(desk_a.fileno()), str(desk_b.fileno())],
@@ -115,7 +118,10 @@ class Runner:
                         agent.returncode, " ".join(err.decode("utf-8", "replace").split())[-200:])
                 except subprocess.TimeoutExpired:
                     ended = "it was still going %d s past its time" % GRACE
+                    if gate.asking:
+                        late = "the API had not answered %d s after the time of the attempt was up" % GRACE
             finally:
+                over.set()
                 gate.close()
                 for p in (agent, desk):
                     if p is not None and p.poll() is None:
@@ -139,6 +145,8 @@ class Runner:
             raise Stop(gate.stopped)
         if broke:
             raise broke[0]
+        if late:
+            raise Stop(late)
         if gate.lost_to_the_api():
-            raise Stop("the API took %d s over requests it did not answer, and that is what put the attempt over its limits" % gate.lost["seconds"])
+            raise Stop("%d s went into waiting for the API, and that is what put the attempt over its limits" % gate.lost["seconds"])
         return ended

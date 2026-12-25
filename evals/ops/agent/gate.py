@@ -22,7 +22,11 @@ takes it off again.
 
 What the API did is not the agent's doing. Where an attempt would have gone
 on but for requests the API left unanswered, the run stops, and no attempt is
-lost to it. What the model did, declining included, is.
+lost to it. What the model did, declining included, is. So is an answer the
+API will not take back: the agent has to send every answer back as it came.
+The API says 400 to that, and also when the account may spend no more, so the
+gate asks for the length of the last conversation that was taken. If that one
+still is, the fault is in what the model added.
 
 Standard library only, like the rest of the agent's side.
 
@@ -49,10 +53,12 @@ API_HOST = "api.anthropic.com"
 API_VERSION = "2026-10-21"
 MAY_SAY = {"model", "max_tokens", "system", "tools", "messages", "thinking", "output_config", "cache_control"}
 # Turned away before any model saw it, so nothing is owed for it.
-TURNED_AWAY = {400, 401, 403, 404, 413, 429, 529}
+TURNED_AWAY = {400, 401, 402, 403, 404, 413, 429, 529}
 TRY_AGAIN = {429, 500, 502, 503, 504, 529}
 # Seconds until an answer, which comes in one piece: 8,000 tokens at 30 a second.
 ANSWERS_IN = 270
+# Lists in lists in an answer, past which not everything here could read it.
+DEEPEST = 100
 
 
 class NotSent(Exception):
@@ -63,12 +69,38 @@ class Unanswered(Exception):
     """The request left, and no whole answer came back."""
 
 
+class TooDeep(Exception):
+    """An answer came, and it is nested past what can be read."""
+
+
 class NoToken(Exception):
     """This time the exchange gave no token."""
 
 
 class Stop(Exception):
     """The whole run stops, and the reason is not the agent's doing."""
+
+
+class TurnedAway(Stop):
+    """The API turned a request away, for good."""
+
+    def __init__(self, status, why):
+        super().__init__("the API turned a request away: " + why)
+        self.status, self.why = status, why
+
+
+def number(digits):
+    """A whole number out of an answer. One of thousands of digits stays the
+    text it is: Python will not read it, and no tool has a use for it."""
+    return int(digits) if len(digits) <= 4000 else digits
+
+
+def deep(x):
+    """Whether something is nested past DEEPEST."""
+    level = [x]
+    for _ in range(DEEPEST):
+        level = [v for y in level if isinstance(y, (dict, list)) for v in (y.values() if isinstance(y, dict) else y)]
+    return bool(level)
 
 
 def redacted(text):
@@ -153,7 +185,7 @@ class Identity:
 
     def __call__(self):
         """The token, renewed from half its life on. While the old one is good,
-        a renewal that fails is tried again with the next request."""
+        a renewal that fails is tried again a minute later."""
         for pause in (2, 5, 15, None):
             if time.monotonic() < self.renew_at:
                 break
@@ -161,6 +193,7 @@ class Identity:
                 self._renew()
             except NoToken as e:
                 if time.monotonic() < self.good_until - 30:
+                    self.renew_at = min(time.monotonic() + 60, self.good_until - 30)
                     break
                 if pause is None:
                     raise Stop(str(e)) from None
@@ -194,19 +227,26 @@ class Anthropic:
     """The one address outside a scored run calls."""
 
     def __init__(self, token, connect=None):
-        self.token = token
+        self.token, self.bearer = token, ""
         self.connect = connect or (lambda: http.client.HTTPSConnection(API_HOST, timeout=ANSWERS_IN))
 
-    def send(self, path, body):
-        """(status, headers, answer), or NotSent, or Unanswered."""
+    def ready(self):
+        """Sees to the token. Apart from send, because the time it takes is not the agent's."""
+        self.bearer = self.token()
+
+    def send(self, path, body, wanted=lambda: True):
+        """(status, headers, answer), or NotSent, Unanswered or TooDeep. wanted
+        is asked last, with the connection made and nothing sent."""
         headers = {"Content-Type": "application/json", "anthropic-version": API_VERSION, "anthropic-beta": "oauth-2025-04-20",
-                   "Authorization": "Bearer " + self.token()}
+                   "Authorization": "Bearer " + self.bearer}
         c = self.connect()
         try:
             try:
                 c.connect()
             except OSError as e:
                 raise NotSent(type(e).__name__) from None
+            if not wanted():
+                raise NotSent("nobody waits for it any more")
             try:
                 c.request("POST", path, body=json.dumps(body).encode(), headers=headers)
                 r = c.getresponse()
@@ -216,7 +256,9 @@ class Anthropic:
         finally:
             c.close()
         try:
-            answer = json.loads(raw)
+            answer = json.loads(raw, parse_int=number)
+        except RecursionError:
+            raise TooDeep() from None
         except ValueError:
             answer = None
         if not isinstance(answer, dict):
@@ -236,26 +278,44 @@ class Gate:
         self.stopped = ""
         self.calls, self.last = [], None
         self.lock, self.closed, self.counted = threading.Lock(), False, False
+        self.asking, self.flying = False, 0  # whether the agent is waiting for a model, and the length of a request that is on its way
+        self.taken = None  # the last conversation the API took
         # What the attempt lost to the API: requests that were paid for, perhaps, and not answered, and the time they took.
         self.lost = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "seconds": 0}
         door.spent.update(unanswered=0, waited_for_the_api=0)
 
     def handle(self, method, params):
         if method == "left":
-            return {"text": self.left(), "to_write": max(0, self.rules["limits_per_attempt"]["output_tokens"] - self.door.spent["output_tokens"])}
-        if method != "messages":
+            return {"text": self.left()}
+        if method not in ("room", "messages"):
             raise Refused("Method not found: %s" % method, -32601)
         if self.stopped:
             raise Refused("the run was stopped: " + self.stopped)
-        body = params.get("body")
-        why = self._not_ours(body)
-        if why:
-            raise Refused(why)
+        self.asking = True
         try:
+            if method == "room":
+                return {"tokens": self._room(params["most"], params["had"])}
+            body = params.get("body")
+            why = self._not_ours(body)
+            if why:
+                raise Refused(why)
             return {"message": self._sent(body)}
         except Stop as s:
             self.stopped = str(s)
             raise Refused("the run was stopped: " + self.stopped) from None
+        finally:
+            self.asking = False
+
+    def _room(self, most, had):
+        """The tokens the next answer may hold: what is asked for, or what is
+        left near the end, or 0 when that is no more than the last one had.
+        Where it would be more but for what the API lost, the run stops."""
+        left = max(0, self.rules["limits_per_attempt"]["output_tokens"] - self.door.spent["output_tokens"])
+        if min(most, left) > had:
+            return min(most, left)
+        if min(most, left + self.lost["output_tokens"]) > had:
+            raise Stop("the API left %d requests unanswered, and the tokens they are counted at are what the next answer needed" % self.door.spent["unanswered"])
+        return 0
 
     def close(self):
         """The attempt is over: no request is sent after this."""
@@ -267,6 +327,7 @@ class Gate:
         stays in it at its most; the ledger takes the real cost when it comes."""
         with self.lock:
             self.counted = True
+            self.door.spent["largest_request"] = max(self.door.spent["largest_request"], self.flying)
 
     def lost_to_the_api(self):
         """Whether the attempt is over its limits, and would not be had the API answered every request at once."""
@@ -287,7 +348,7 @@ class Gate:
         as_if.spent = {k: v - self.lost.get(k, 0) for k, v in self.door.spent.items()}
         as_if.start = self.door.start + self.lost["seconds"]
         if not as_if.may_ask_a_model(tokens, most):
-            raise Stop("the API left %d requests unanswered and took %d s over them, and without that the attempt would have gone on: %s" % (
+            raise Stop("the API left %d requests unanswered, %d s went into waiting for it, and without that the attempt would have gone on: %s" % (
                 self.door.spent["unanswered"], self.lost["seconds"], why))
         raise Refused(why)
 
@@ -333,6 +394,11 @@ class Gate:
         gives (status, headers, answer) and keeps its own accounts."""
         why = ""
         for pause in (*self.settings["waits"], None):
+            if self.closed:
+                raise Refused("the attempt is over")
+            since = self.door.now()
+            self.upstream.ready()
+            self._lose(seconds=self.door.now() - since)
             asked, since = None, self.door.now()
             try:
                 status, headers, answer = send()
@@ -341,7 +407,7 @@ class Gate:
                 error = answer.get("error") if isinstance(answer.get("error"), dict) else {}
                 why = "HTTP %d, %s: %s" % (status, redacted(error.get("type")), redacted(error.get("message")))
                 if status not in TRY_AGAIN:
-                    raise Stop("the API turned a request away: " + why)
+                    raise TurnedAway(status, why)
                 asked = headers.get("retry-after", "")
             except (NotSent, Unanswered) as e:
                 why = "%s, %s" % (type(e).__name__, e)
@@ -352,30 +418,57 @@ class Gate:
 
     def _length(self, body):
         """The request's own count of tokens, with a margin: the API calls it an estimate."""
-        counted = self._tried(lambda: self.upstream.send("/v1/messages/count_tokens", {k: v for k, v in body.items() if k != "max_tokens"})).get("input_tokens")
+        asked = {k: v for k, v in body.items() if k != "max_tokens"}
+        try:
+            counted = self._count(asked)
+        except TurnedAway as t:
+            if t.status in (400, 413) and self._is_new_in(asked):
+                raise Refused("the API does not take back what the model wrote: " + t.why) from None
+            raise
         if not isinstance(counted, int) or counted <= 0:
             raise Stop("the API did not say how long a request is")
+        self.taken = asked
         return counted, math.ceil(counted * self.settings["count_margin"][0]) + self.settings["count_margin"][1]
+
+    def _count(self, asked):
+        return self._tried(lambda: self.upstream.send("/v1/messages/count_tokens", asked)).get("input_tokens")
+
+    def _is_new_in(self, asked):
+        """Whether what the API turned away is in what was added to the
+        conversation since it last took it: an answer of the model, and what
+        the tools said to it, which is never empty and always plain text."""
+        if self.taken is None or self.taken["messages"] == asked["messages"]:
+            return False
+        try:
+            self._count(self.taken)
+        except TurnedAway:
+            return False
+        return True
 
     def _sent(self, body):
         counted, tokens = self._length(body)
         answer = self._tried(lambda: self._once(body, counted, tokens))
+        if deep(answer):
+            self.last = (body, {"content": [{"type": "text", "text": "(nested too deep to be kept)"}]})
+            raise Refused("the model's answer is nested too deep to be read")
         self.last = (body, answer)
         return answer
 
     def _once(self, body, counted, tokens):
         spent, most = self.door.spent, body["max_tokens"]
         with self.lock:
-            if self.closed:
-                raise Refused("the attempt is over")
             self._let_through(tokens, most)
             held = self.ledger.hold(self.ledger.at_most(tokens, most))
             spent["model_calls"] += 1
             spent["input_tokens"] += tokens
+            spent["cache_write_tokens"] += tokens  # the dearer price, as on paper
             spent["output_tokens"] += most
+            self.flying = tokens
         started = time.monotonic()
         try:
-            status, headers, answer = self.upstream.send("/v1/messages", body)
+            status, headers, answer = self.upstream.send("/v1/messages", body, lambda: not self.closed)
+        except TooDeep:  # paid for, and nobody can read for how much: it stays at its most
+            raise Refused("the model's answer is nested too deep to be read") from None
         except NotSent:
             self._take_back(held, tokens, most)
             raise
@@ -397,9 +490,9 @@ class Gate:
             if not self.counted:
                 spent["input_tokens"] += sent - tokens
                 spent["output_tokens"] += usage["output_tokens"] - most
-                spent["cache_write_tokens"] += usage["cache_creation_input_tokens"]
+                spent["cache_write_tokens"] += usage["cache_creation_input_tokens"] - tokens
                 spent["cache_read_tokens"] += usage["cache_read_input_tokens"]
-                spent["largest_request"] = max(spent["largest_request"], sent)
+                spent["largest_request"], self.flying = max(spent["largest_request"], sent), 0
                 self.calls.append(dict(usage, counted=counted, stop_reason=answer.get("stop_reason"), seconds=round(time.monotonic() - started, 1), usd=usd))
         if sent > longest:
             raise Stop("the API counted a request at %d tokens, billed it at %d, and %d is the most" % (counted, sent, longest))
@@ -409,6 +502,7 @@ class Gate:
         """It stays counted at its most, and the attempt is not blamed for it."""
         with self.lock:
             if not self.counted:
+                self.flying = 0
                 self.door.spent["unanswered"] += 1
                 self.door.spent["largest_request"] = max(self.door.spent["largest_request"], tokens)
                 self._lose(model_calls=1, input_tokens=tokens, output_tokens=most)
@@ -417,17 +511,19 @@ class Gate:
         self.ledger.settle(held, 0.0)
         with self.lock:
             if not self.counted:
+                self.flying = 0
                 self.door.spent["model_calls"] -= 1
                 self.door.spent["input_tokens"] -= tokens
+                self.door.spent["cache_write_tokens"] -= tokens
                 self.door.spent["output_tokens"] -= most
 
     @staticmethod
     def _usage(answer):
-        """What the answer cost. A model that declines before it has written a
-        word has written none, and that is an answer, not a missing count."""
+        """What the answer cost. A model that has written nothing, or declines
+        before it has written a word, is an answer, not a missing count."""
         said = answer.get("usage") if isinstance(answer.get("usage"), dict) else {}
         usage = {k: said.get(k) or 0 for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}
-        nothing = not usage["output_tokens"] or not sum(usage.values()) > usage["output_tokens"]
+        nothing = not usage["output_tokens"] and answer.get("content") or not sum(usage.values()) > usage["output_tokens"]
         if not {"input_tokens", "output_tokens"} <= set(said) or not all(isinstance(v, int) for v in usage.values()) or nothing and answer.get("stop_reason") != "refusal":
             raise Stop("the API answered and did not say what the answer cost; it is counted at its most")
         if (said.get("cache_creation") or {}).get("ephemeral_1h_input_tokens"):

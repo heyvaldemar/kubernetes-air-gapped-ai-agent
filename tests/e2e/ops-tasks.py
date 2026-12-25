@@ -314,7 +314,10 @@ def main(argv):
             with open(rest[0], "x", encoding="utf-8") as out:  # never over the records of another run
                 for name in names:
                     step("%s, the plain script" % name)
-                    attempts.make(world, tasks[name], {"runner": "script"}, plain_script.run, RULES, TOOLS, out)
+                    _, _, why = attempts.make(world, tasks[name], {"runner": "script"}, plain_script.run, RULES, TOOLS, out)
+                    if why:
+                        print("\nSTOPPED at %s: %s" % (name, why), flush=True)
+                        return 3
     finally:
         world.give_back_the_node()
     path = os.environ.get("E2E_RESULTS")

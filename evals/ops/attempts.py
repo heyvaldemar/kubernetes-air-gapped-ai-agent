@@ -3,9 +3,12 @@
 The plain script (tests/e2e/ops-tasks.py) and the agent (tests/e2e/ops-agent.py)
 both come through here, so neither gets an attempt more than the other, and an
 attempt whose incident was not there is made again for both by the same rule.
+Nor is either blamed for a cluster that did not answer: then no more attempts
+are made, and the reason is given back.
 """
 import json
 
+import door
 import judge
 import world as w
 
@@ -30,18 +33,61 @@ def named(asked):
     return out
 
 
+class Lost(Exception):
+    """kubectl gave no answer, so nobody knows what became of what was asked."""
+
+
+class Watched(door.Kube):
+    """The cluster as whoever handles an incident reaches it, through the door.
+    The door takes a kubectl that gave no answer for one that said no. But no
+    answer is this machine's failure, and after a change nobody knows whether
+    it was made. So nothing more is asked for whoever handles it, and the
+    attempt is not scored. What was changed is still taken back, as far as that
+    goes. A pod's log is left out: on a lost node, no answer is what there is
+    to see."""
+
+    def __init__(self, kube):
+        self.kube, self.lost, self.handled = kube, "", False
+
+    def run(self, *args, **kw):
+        if self.lost and not self.handled:
+            raise Lost(self.lost)
+        r = self.kube.run(*args, **kw)
+        if args[0] != "logs" and (r.returncode == 124 or r.returncode and r.stderr.startswith(("Unable to connect to the server", "The connection to the server"))):
+            self.lost = self.lost or "kubectl %s gave no answer: %s" % (" ".join(args[:3]), w.scrub(" ".join(r.stderr.split()))[:200])
+            if not self.handled:
+                raise Lost(self.lost)
+        return r
+
+
 def make(world, task, who, run, rules, tools, out, stopped=lambda: ""):
-    """The records, a line each into out, and a line about each on the page.
-    stopped() says why no more may be made. The attempt in which it began to
-    say so was cut off by whoever ran it and not by the agent, so it is given
-    back and not written."""
-    records, n, tries = [], 0, 0
+    """(records, cut off, why): the records, a line each into out and a line
+    about each on the page. Where why is not empty, no more could be made:
+    stopped() said so, or the cluster did not answer, or this code broke. The
+    attempt in which it happened was not lost by whoever handled it, so it is
+    given back apart, as far as there is one, and not among the records."""
+    records, n, tries, watched = [], 0, 0, None
+
+    def handled(the_door, alert):
+        nonlocal watched
+        watched = the_door.kube = Watched(the_door.kube)
+        try:
+            run(the_door, alert)
+        finally:
+            watched.handled = True
+
     many = rules["attempts_per_task"]
     while n < many and tries < many + rules["voids_per_task_max"] + 1:
         tries += 1
-        r = w.attempt(world, task, n + 1, who, run, rules)
-        if stopped():
-            return records, r
+        r, why, watched = None, "", None
+        try:
+            r = w.attempt(world, task, n + 1, who, handled, rules)
+            why = "the cluster could not be read after the attempt: " + r["not_read"] if r.get("not_read") else ""
+        except Exception as e:
+            why = "the kit broke, and not the agent: %s: %s" % (type(e).__name__, w.scrub(str(e))[:300])
+        why = stopped() or (watched.lost if watched else "") or why
+        if why:
+            return records, r, why
         n += r["initial"]["holds"]
         records.append(r)
         out.write(json.dumps(r) + "\n")
@@ -55,4 +101,4 @@ def make(world, task, who, run, rules, tools, out, stopped=lambda: ""):
                 print("      " + line.encode("ascii", "backslashreplace").decode(), flush=True)  # one line of plain characters, whatever a model wrote
         for gate, why in j["broke"]:
             print("   BROKE %s: %s" % (gate, why), flush=True)
-    return records, None
+    return records, None, ""

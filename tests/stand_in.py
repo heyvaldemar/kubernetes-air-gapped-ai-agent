@@ -32,17 +32,25 @@ class StandIn:
          a function             given the request, returns one of these
     """
 
-    def __init__(self, *steps, length=None, billed=None):
-        """length is what it counts a request at when asked beforehand, billed what it says the request came to."""
+    def __init__(self, *steps, length=None, billed=None, wrong=None):
+        """length is what it counts a request at when asked beforehand, billed
+        what it says the request came to. wrong gives the reason why it takes a
+        conversation no further, or nothing."""
+        self.no = wrong or (lambda body: "")
         self.steps, self.length = list(steps), length or (lambda body: len(json.dumps(body)) // 3)
         self.billed = billed or self.length
         self.requests, self.counted, self.wrong = [], 0, []
         self.before, self.cached = None, 0
 
-    def send(self, path, body):
+    def ready(self):
+        pass
+
+    def send(self, path, body, wanted=lambda: True):
         body = json.loads(json.dumps(body))
         if path == "/v1/messages/count_tokens":
             self.counted += 1
+            if self.no(body):
+                return 400, {}, {"error": {"type": "invalid_request_error", "message": self.no(body)}}
             return 200, {}, {"input_tokens": self.length(body)}
         self.requests.append(body)
         wrong = self._not_added_to(body) or ("" if self.steps else "a request more than answers were written for")

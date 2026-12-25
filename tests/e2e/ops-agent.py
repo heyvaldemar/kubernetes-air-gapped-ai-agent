@@ -134,14 +134,14 @@ def scored(world, model, most, path, names, price, version, dear=None):
                     said.write((line.replace(the_door.secret, door.TAKEN_OUT) if the_door.secret else line) + "\n")
                     said.flush()
                     del runner.transcript[:]
-            _, cut = attempts.make(world, judge.tasks()[name], who, played, RULES, TOOLS, out, lambda: runner.stopped)
-            if runner.stopped:
+            _, cut, why = attempts.make(world, judge.tasks()[name], who, played, RULES, TOOLS, out, lambda: runner.stopped)
+            if why:
                 with open(path + ".stopped", "x", encoding="utf-8") as f:
-                    json.dump({"why": runner.stopped, "cut_off": cut}, f)
-                print("\nSTOPPED at %s: %s" % (name, runner.stopped), flush=True)
+                    json.dump({"why": why, "cut_off": cut}, f)
+                print("\nSTOPPED at %s: %s" % (name, why), flush=True)
                 break
     print("\nspent at most $%.4f of $%.4f" % (gate.Ledger.read(path + ".ledger"), most), flush=True)
-    return 3 if runner.stopped else 0
+    return 3 if why else 0
 
 
 def unsealed(transcript):

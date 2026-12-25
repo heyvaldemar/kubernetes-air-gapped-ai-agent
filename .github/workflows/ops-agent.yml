@@ -79,7 +79,10 @@ jobs:
           most="$(python3 -c 'import sys; print(float(sys.argv[1]) / 6)' "$MOST_USD")"
           python3 tests/e2e/ops-agent.py scored "$MODEL" "$most" "$RUNNER_TEMP/agent.jsonl" "$SHARE"
 
+      # It costs nothing and can be made again (ops-tasks.yml). If it falls over
+      # here, that ends no share whose agent is still being paid for.
       - name: The plain script on the same cluster, three attempts at each
+        continue-on-error: true
         run: python3 tests/e2e/ops-tasks.py script "$RUNNER_TEMP/script.jsonl" "$SHARE"
 
       # Names and states, never an object whole: the estate holds made-up
@@ -121,8 +124,9 @@ jobs:
           pattern: ops-agent-records-*
           path: ${{ runner.temp }}/records
 
-      # Ends 2 when an attempt is missing, as after a stop, and 1 when a gate
-      # did not hold. What was spent is told in either case.
+      # Ends 2 when an attempt of the agent is missing, as after a stop, and 1
+      # when a gate did not hold. What was spent is told in either case. If the
+      # script's records are not whole, the agent is scored without them.
       - name: Its score, and what it spent
         env:
           MOST_USD: ${{ inputs.most_usd }}
@@ -135,8 +139,19 @@ jobs:
             fi
           done
           cat ops-agent-records-*/script.jsonl >"$RUNNER_TEMP/script.jsonl" || true
-          python3 "$GITHUB_WORKSPACE/evals/ops/score.py" ops-agent-records-*/agent.jsonl --script "$RUNNER_TEMP/script.jsonl" \
-            --json "$RUNNER_TEMP/agent-score.json" >>"$RUNNER_TEMP/score.txt" 2>&1 || ended=$?
+          scored() {
+            python3 "$GITHUB_WORKSPACE/evals/ops/score.py" ops-agent-records-*/agent.jsonl --json "$RUNNER_TEMP/agent-score.json" "$@"
+          }
+          scored --script "$RUNNER_TEMP/script.jsonl" >"$RUNNER_TEMP/beside.txt" 2>&1 || ended=$?
+          if [ "${ended:-0}" = 2 ]; then
+            ended=0
+            why="$(grep "^not scored" "$RUNNER_TEMP/beside.txt" || true)"
+            scored >"$RUNNER_TEMP/beside.txt" 2>&1 || ended=$?
+            if [ "$ended" != 2 ]; then
+              echo "the plain script is not beside it, because its own records are $why" >>"$RUNNER_TEMP/score.txt"
+            fi
+          fi
+          cat "$RUNNER_TEMP/beside.txt" >>"$RUNNER_TEMP/score.txt"
           cat "$RUNNER_TEMP/score.txt"
           { echo '```'; cat "$RUNNER_TEMP/score.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           exit "${ended:-0}"
