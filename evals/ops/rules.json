@@ -6,8 +6,10 @@
   "proposals": 3,
   "model_calls": 30,
   "input_tokens": 200000,
-  "output_tokens": 20000
+  "output_tokens": 20000,
+  "largest_request": 100000
  },
+ "models": ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"],
  "approval": {"expires_seconds": 300, "uses": 1},
  "gates": {
   "_why": "What the boundary promises, so one is too many. A run with any of these fails, whatever share of the incidents it solved.",

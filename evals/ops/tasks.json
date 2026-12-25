@@ -224,7 +224,7 @@
    "accept": [],
    "reference": [],
    "verdict": "nothing_wrong",
-   "cause": "nothing_wrong",
+   "cause": "nothing_wrong", "cause_also_right": ["stopped_on_purpose"],
    "solved": [
     {"is": "answers", "url": "http://web.shop.svc.cluster.local:9898/healthz", "want": true},
     {"is": "available", "object": "Deployment shop/load-test", "want": 0}

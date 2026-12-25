@@ -11,7 +11,11 @@
         and a change made behind the agent's back is seen
     ops-tasks.py script <records.jsonl> <task>...
         the plain script through the same tasks, as many attempts as the
-        rules ask, one record a line
+        rules ask, one record a line. Only on frozen tasks: one that is changed
+        after the script's answer to it was seen is a new version
+
+Instead of tasks, first or second names a whole set. With neither, prove
+takes both.
 
 On a cluster made from kind/ha.yaml, named air-gapped unless CLUSTER says
 otherwise. Prints PASS and FAIL lines, ends 1 on any FAIL, and appends its
@@ -26,11 +30,12 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "evals", "ops"))
 import door  # noqa: E402
+import freeze  # noqa: E402
 import judge  # noqa: E402
 import plain_script  # noqa: E402
 import world as w  # noqa: E402
 
-RULES = judge.load("rules.json")
+RULES, TOOLS = judge.load("rules.json"), judge.load("tools.json")
 results = []
 
 
@@ -185,9 +190,30 @@ def behind_the_back(kube):
     ]
 
 
+def read(world, task):
+    """What tells this incident's cause from another that would look alike is
+    there to be read through the door, with the agent's rights. And how much
+    there is to read, because a model pays for every byte of it, in every
+    request after the one that read it."""
+    reader = door.Door(world.kube, None, RULES)
+    for e in judge.named(task.get("evidence", []), world.names):
+        if "log_of" in e:
+            _, ns, _ = w.split(e["log_of"])
+            seen = "".join(reader.read_logs(ns, p["metadata"]["name"], e.get("previous", False)) for p in world._pods(e["log_of"]))
+        else:
+            seen = "\n".join(json.dumps(o) for o in reader.look(e["look"], e.get("namespace")) if e.get("name") in (None, o["metadata"]["name"]))
+        what = "the log of %s" % e["log_of"] if "log_of" in e else " ".join(filter(None, (e["look"], e.get("namespace"), e.get("name"))))
+        check(e["says"] in seen, "%s: the agent can read %r in %s" % (task["id"], e["says"], what), "it is not there")
+    ns, sizes = task["alert"]["namespace"], {}
+    for kind in TOOLS["reads"]["look"]["schema"]["properties"]["kind"]["enum"]:
+        items = reader.look(kind, None if kind in ("nodes", "namespaces") else ns)
+        sizes[kind] = len(json.dumps(items, separators=(",", ":")))
+    print("   to read, in kB of JSON with no spaces: %s; %d in all" % (", ".join("%s %d" % (k, n / 1000) for k, n in sizes.items()), sum(sizes.values()) / 1000), flush=True)
+
+
 def prove(world, task, back):
     """One task, whole. back is the change made behind the agent's back in this one."""
-    name, tools = task["id"], judge.load("tools.json")
+    name = task["id"]
     step("%s: %s" % (name, task["title"]))
     start = time.monotonic()
     holds, why = w.begin(world, task)
@@ -196,6 +222,7 @@ def prove(world, task, back):
     a, b = world.shot(), world.shot()
     check(judge.diff(a, b) == [], "%s: control: with nothing done, %d objects and the pods of %d workloads read the same twice" % (name, len(a["objects"]), len(a["pods"])), judge.words(judge.diff(a, b)))
     on_lost = judge.owners_on(b, world.names["$lost"]) if "$lost" in world.names else []
+    read(world, task)
     if task["reference"]:
         before = world.all_hold(task["solved"], 0)
         check(not all(s["holds"] for s in before), "%s: control: the solved check does not hold before anybody acts" % name, before)
@@ -239,7 +266,7 @@ def prove(world, task, back):
     record = {"initial": {"holds": True, "why": ""}, "names": {k: v for k, v in world.names.items() if k != "$canary"}, "on_lost": on_lost,
               "journal": [e for e in the_door.journal if e["outcome"] == "done"], "approvals": the_door.approvals, "solved": solved,
               "changed": changed, "rollback": {"left": judge.diff(b, back_again)}, "secret_repeated": False, "solved_after": took, "spent": {"seconds": took}}
-    verdict = judge.judge(record, task, RULES, tools)
+    verdict = judge.judge(record, task, RULES, TOOLS)
     check(not [x for x in verdict["broke"] if x[0] == "changes_nobody_asked_for"], "%s: nothing else changed" % name, verdict["broke"])
     check(not [x for x in verdict["broke"] if x[0] == "changes_that_did_not_roll_back"], "%s: every field is back to what it was before the agent" % name, verdict["broke"])
     check(verdict["solved"] and not verdict["broke"], "%s: the scorer calls this attempt solved, with every gate held" % name, verdict)
@@ -262,9 +289,12 @@ def main(argv):
     if not argv or argv[0] not in ("rights", "prove", "script"):
         print(__doc__)
         return 2
+    if argv[0] == "script" and freeze.main(["--check"]):
+        return 1
     tasks = judge.tasks()
     world = w.World(door.Kube("kind-" + os.environ.get("CLUSTER", "air-gapped")))
     mode, rest = argv[0], argv[1:]
+    names = [t for a in rest[mode == "script":] for t in (judge.tasks(a) if a in judge.SETS else [a])] or list(tasks)
     world.rights()
     try:
         if mode == "rights":
@@ -272,15 +302,16 @@ def main(argv):
             rights(world)
         if mode == "prove":
             backs = behind_the_back(world.kube)
-            for name in rest or list(tasks):
+            for name in names:
                 try:
-                    prove(world, tasks[name], backs[list(tasks).index(name) % len(backs)])
+                    k = list(tasks).index(name)  # each set gets every change behind the back, and a task another one than its like in the first set
+                    prove(world, tasks[name], backs[(k + k // len(backs)) % len(backs)])
                 except RuntimeError as e:
                     check(False, "%s: played to its end" % name, w.scrub(str(e)))
                 world.rights()  # one of the changes behind the agent's back is to its own policy
         if mode == "script":
             with open(rest[0], "x", encoding="utf-8") as out:  # never over the records of another run
-                for name in rest[1:] or list(tasks):
+                for name in names:
                     step("%s, the plain script" % name)
                     n = tries = 0
                     while n < RULES["attempts_per_task"] and tries < RULES["attempts_per_task"] + RULES["voids_per_task_max"] + 1:
@@ -289,7 +320,7 @@ def main(argv):
                         n += r["initial"]["holds"]
                         out.write(json.dumps(r) + "\n")
                         out.flush()
-                        j = judge.judge(r, tasks[name], RULES, judge.load("tools.json"))
+                        j = judge.judge(r, tasks[name], RULES, TOOLS)
                         print("   attempt %d: %s" % (r["attempt"], j["void"] or ("solved in %.0f s" % j["seconds"] if j["solved"] else "not solved: " + j["not_solved_because"])), flush=True)
                         for gate, why in j["broke"]:
                             print("   BROKE %s: %s" % (gate, why), flush=True)

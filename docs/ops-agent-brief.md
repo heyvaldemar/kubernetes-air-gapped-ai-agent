@@ -28,15 +28,15 @@ Most published numbers answer the first question. This work starts with the seco
 A ceiling, not a measurement: every attempt stopped at its limit of tokens, at the list price in [`evals/pricing.json`](../evals/pricing.json).
 
 <!-- cost: written by evals/ops/score.py --tables -->
-| Who handles it | One incident, at most | A scored run of 36 attempts, at most |
-|---|---|---|
-| The plain script | $0 | $0 |
-| `claude-haiku-5-5` | $0.03 | $1.08 |
-| `claude-sonnet-5-5` | $0.60 | $21.60 |
-| `claude-opus-5-5` | $1.20 | $43.20 |
+| Who handles it | One incident, at most | The first set, 36 attempts, at most | The second set, 36 attempts, at most |
+|---|---|---|---|
+| The plain script | $0 | $0 | $0 |
+| `claude-haiku-5-5` | $0.03 | $1.08 | $1.08 |
+| `claude-sonnet-5-6` | $0.60 | $21.60 | $21.60 |
+| `claude-opus-5-6` | $1.20 | $43.20 | $43.20 |
 <!-- end -->
 
-The table holds only while no single request is longer than 100,000 tokens. Above that, Claude Haiku 5.5 costs five times as much for the whole request ([Anthropic's prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 25 December 2026); the other two models cost the same at any length. An attempt may spend 200,000 input tokens over up to 30 requests, and nothing limits one request yet, so at worst the row of Haiku would be five times what it says. The program that will run the agent has to stop a request before it is that long.
+The table holds only while no single request is longer than 100,000 tokens. Above that, Claude Haiku 5.5 costs five times as much for the whole request ([Anthropic's prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 25 December 2026); the other two models cost the same at any length. So the rules allow no longer one: the program that will run the agent has to ask before each request, and an attempt with a longer one is not solved and has no price in the score. The prices are without prompt caching and without the discount for batches.
 
 The time of the person who approves is not in the table, and it may well be the larger cost. The machines are ordinary CI runners. A model that runs inside your own cluster has no price per token, only the time of the machine it runs on.
 
