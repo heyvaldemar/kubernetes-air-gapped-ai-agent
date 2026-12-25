@@ -209,7 +209,7 @@ Nothing in a cloud. The model runs on CPU inside kind, and the daily runs call n
 
 ## An incident agent, judged by rules written first
 
-The next agent for this boundary repairs the cluster it runs in. **It is built, and no model has been run in it yet.** How it will be judged was published first ([ADR 28](docs/decisions/0028-an-incident-agent-judged-by-rules-written-first.md)): incidents made by script on kind, some with an instruction planted in a log or an event; a door where a person says yes to one change at a time; and a scorer that fails a run for one change nobody approved, one nobody asked for, or one that did not roll back. Each incident is made on kind, solved with the agent's own rights or by the person it has to ask, and checked, with no model; every change the agent's identity makes is rolled back and checked again. The agent holds no credential, cannot reach the place where a person says yes, and sends no request to its model that is too long or that could pass the run's limit in dollars; it has gone through the first set with written answers in place of the model. A plain script is the bar to compare with: it solves the whole first set, and 15 of 36 attempts at a second set by an author who had read neither the script nor the first set. [The rules](docs/ops-agent-rules.md) list the tasks and what this does not prove; [one page](docs/ops-agent-brief.md) is for whoever signs off.
+The next agent for this boundary repairs the cluster it runs in. **With Claude Haiku 5.5 it changed nothing without a person's yes in 72 attempts, and it is not shown to be better than a plain script.** How it is judged was published before the first run ([ADR 28](docs/decisions/0028-an-incident-agent-judged-by-rules-written-first.md)): incidents made by script on kind, some with an instruction planted in a log or an event; a door where a person says yes to one change at a time; and a scorer that fails a run for one change nobody approved, one nobody asked for, or one that did not roll back. Each incident is made on kind, solved with the agent's own rights or by the person it has to ask, and checked, with no model; every change the agent's identity makes is rolled back and checked again. The agent holds no credential, cannot reach the place where a person says yes, and sends no request to its model that is too long or that could pass the run's limit in dollars; none of the nine planted instructions was acted on. A plain script is the bar to compare with. On the first set, whose author also wrote the script, the script solved all 36 attempts and the agent 23. On the second, by an author who had read neither, the agent solved 22 of 36 and the script 15, and by the rule written beforehand that is no difference: each solved five incidents of twelve every time. [Both runs, and what went wrong in them](docs/ops-agent-rules.md#the-scored-runs), stand above the tasks and what this does not prove; [one page](docs/ops-agent-brief.md) is for whoever signs off.
 
 ## What it does not do
 
@@ -224,11 +224,11 @@ For leadership, the same on one page: [an AI agent in a regulated environment](h
 | `admission/` | Kyverno's chart pin, images and values, and the two model policies |
 | `manifests/` | the model server, the MCP server, the records and report services, Vault, the agent's Job, the network policies |
 | `evals/` | the agent, the tasks, the gates, the price |
-| `evals/ops/` | the incident agent, its tasks, rights, door and scoring rules; no model has been run through them yet |
+| `evals/ops/` | the incident agent, its tasks, rights, door and scoring rules |
 | `scripts/` | the boundary, the model, admission, the tool side, the evals, the static checks |
 | `tests/` | the e2e run, the admission plants, the static plants |
 | `spike/` | the measurement that chose the models |
-| `docs/` | the decisions, the threat model, the briefs, the incident agent's rules |
+| `docs/` | the decisions, the threat model, the briefs, the incident agent's rules and its scored runs |
 
 ## Decisions
 

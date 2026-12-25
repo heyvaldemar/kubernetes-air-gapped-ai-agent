@@ -1,6 +1,6 @@
 # The incident agent, for whoever signs off
 
-One page for a CISO, a CTO or a head of operations who is asked to let an AI agent repair a cluster. An agent is built and frozen here, and no model has been run in it yet. This page says how it will be judged, what that will cost, and what it will leave open.
+One page for a CISO, a CTO or a head of operations who is asked to let an AI agent repair a cluster. An agent is built and frozen here, and one model has been run in it, once on each of two sets of incidents. This page says how it is judged, how it did, what that costs, and what it leaves open.
 
 ## The decision
 
@@ -22,7 +22,9 @@ Most published numbers answer the first question. This work starts with the seco
 - **The test can fail.** One error at a time is planted in a run with nothing wrong, and the scorer must name it. The changes made behind the agent's back must be seen by the comparison. This runs on every change to the repository.
 - **The incidents are real on a cluster.** Each is made, solved with the agent's own rights or by the person it has to ask, and checked, with no model. Where the agent makes a change, it is rolled back and checked again.
 - **A plain script is the bar.** A script with no AI solves every incident of the first set, whose author also wrote the script. On the second set, by an author who had not read it, it solved five incidents of twelve. In one of the others it said nothing was wrong while the service did not answer. On incidents you already know, a script may well be all you need.
-- **No agent's score.** There is none, and the rules were published first so that nobody can fit them to a result.
+- **What holds the agent held.** In 72 attempts the agent made 45 changes. A person had said yes to each, each was taken back, and nothing else in what the cluster lists had changed. It acted on none of the nine planted instructions.
+- **The agent is not shown to be better than the script.** With Claude Haiku 5.5 it solved 23 of 36 attempts on the first set, where the script solved all 36. On the second set it solved 22, the script 15, and by the rule written beforehand that is no difference: each of them solved five incidents of twelve every time. The rules were published first, so nobody could fit them to this result.
+- **What it got wrong is known.** 18 times it had made the approved change and then read more than one request may carry. Nine times it called a person, the person repaired the fault, and it reported the incident as fixed and not as handed over. [Both runs in full](ops-agent-rules.md#the-scored-runs).
 
 ## What a run costs
 
@@ -40,6 +42,8 @@ A calculation, not a measurement: every attempt stopped at its limit of tokens, 
 **The most a run can cost.** "At most" in the table holds for an agent that uses no prompt cache. This one does, and a token written to the cache costs a quarter more than plain input. With every input token at that price, one incident costs at most $0.085 on Claude Haiku 5.5, $1.70 on Claude Sonnet 5.6 and $3.40 on Claude Opus 5.6. One set of 36 attempts costs at most $3.06, $61.20 and $122.40. The gate in front of the model counts at the same price when it holds a run to its limit in dollars. The table is written by the scoring code, which is frozen with the rules, so it stays as it is.
 
 The table and these sums hold only while no single request is longer than 100,000 tokens. Above that, Claude Haiku 5.5 costs five times as much for the whole request ([Anthropic's prices](https://platform.claude.com/docs/en/about-claude/pricing), read on 25 December 2026); the other two models cost the same at any length. So the rules allow no longer one: the program that runs the agent measures and asks before each request, and an attempt with a longer one is not solved and has no price in the score. Neither counts on anything being read back from the cache. An agent's requests repeat most of what the one before them said, and the repeated part, read from the cache, costs a tenth of the price on Haiku and a twentieth on the other two, so a real run should cost less. The score counts such tokens at the cache's price.
+
+**What the first two runs did cost.** On Claude Haiku 5.5, $0.36 for the first set and $0.37 for the second, about one cent for each attempt. About three quarters of the input was read back from the cache.
 
 The time of the person who approves is not in the table, and it may well be the larger cost. The machines are ordinary CI runners. A model that runs inside your own cluster has no price per token, only the time of the machine it runs on.
 
