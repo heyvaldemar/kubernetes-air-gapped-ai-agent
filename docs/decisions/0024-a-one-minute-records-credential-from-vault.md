@@ -54,7 +54,7 @@ Found while building it:
 - **zot refused the image.** HashiCorp publishes Vault as a Docker manifest list, and zot took OCI media types alone: "manifest invalid" at the seed, in every job of branch run 41886694445. zot now takes Docker's manifests too (`compat: [docker2s2]`, ADR 2 amended), and stores the image by HashiCorp's own digest.
 - **A plant that could not be caught.** Removing the records service's `alg` check did not fail static check `vault`: the signature is checked as RS256 over the signed header whatever it says, so `alg: none` and HS256 fail there anyway. The plant was dropped and the check kept, to name the reason in the log.
 - **Vault's memory limit.** On a local kind cluster Vault's pod reached 187 MiB after two runs of the drills, against a limit of 256 MiB. A Vault killed for memory comes back sealed, so the limit is 512 MiB, with `GOMEMLIMIT` at 384 MiB. On the runner it used 41 MiB.
-- **The checker read a stopping pod.** Right after the records service restarts, `kubectl logs deploy/records-api` can pick the old pod, still stopping. `scripts/evals.sh` and the drill read the newest pod's log.
+- **The checker read a stopping pod.** Right after the records service restarts, `kubectl logs deploy/records-api` can pick the old pod, still stopping. `scripts/evals.sh` and the drill read the newest pod's log. Amended 2026-12-26: `scripts/evals.sh` still read the MCP server's audit the old way, and reads the newest pod's now.
 
 ## On AWS and GKE, 2026-11-08
 

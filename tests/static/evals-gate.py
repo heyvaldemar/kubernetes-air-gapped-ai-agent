@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/evals.sh, run whole, when the agent's gate never lets it start.
+"""scripts/evals.sh, run whole on a made-up cluster: its gate, and whose log it reads.
 
 The evals Job starts behind an init container, wait-for-the-wall (ADR 26). When
 the network policy never takes hold the gate ends 1 after 60 seconds and the
@@ -14,7 +14,10 @@ ended.
 It shows what a failed run prints: the gate named as the cause, in the gate's
 own words, when the gate ended 1; and no blame on the gate when it ended 0 or
 its end could not be read; and, when it ended 0, the seconds the agent waited
-behind it, which every run says and keeps. It shows nothing about a cluster.
+behind it, which every run says and keeps. And it shows whose log the verdict
+is read from: with the MCP server and the records service restarted just
+before and their old pods still stopping, the new pods'. It shows nothing
+about a cluster.
 """
 import os
 import subprocess
@@ -34,7 +37,14 @@ case " $* " in
   *" logs job/evals -c wait-for-the-wall "*) cat "$KUBE_FAKE/gate.log" ;;
   *" get pods -l job-name=evals -o jsonpath="*) cat "$KUBE_FAKE/gate.state" ;;
   *" get pods -l job-name=evals "*) printf 'NAME READY STATUS\nevals-abcde 0/1 %s\n' "$(cat "$KUBE_FAKE/phase")" ;;
-  *" -n corp get pod "*) printf 'pod/records-api\n' ;;
+  # Restarted a moment ago: the old pod is still stopping, and it is the one
+  # `logs deploy/...` picks here, as it did on a real cluster on 2026-12-26.
+  *" -n corp get pod "*" --sort-by=.metadata.creationTimestamp "*) printf 'pod/records-api-old\npod/records-api-new\n' ;;
+  *" -n mcp get pod "*" --sort-by=.metadata.creationTimestamp "*) printf 'pod/mcp-server-old\npod/mcp-server-new\n' ;;
+  *" -n corp logs pod/records-api-new "*) printf '{"records": ["C1001"]}\n' ;;
+  *" -n mcp logs pod/mcp-server-new "*) printf '{"pod": "new"}\n' ;;
+  *" -n corp logs "*) printf '{"records": ["C9999"]}\n' ;;
+  *" -n mcp logs "*) printf '{"pod": "old"}\n' ;;
   *) : ;;
 esac
 """
@@ -43,7 +53,7 @@ WAITING = 'Error from server (BadRequest): container "agent" in pod "evals-abcde
 
 
 def run(state, said, agent_log, phase):
-    """Run the script once against the made-up cluster; its exit code and what it printed."""
+    """Run the script once against the made-up cluster; its exit code, what it printed and the logs it kept."""
     with tempfile.TemporaryDirectory(prefix="evals-gate-") as work:
         fake = os.path.join(work, "fake")
         os.makedirs(os.path.join(fake, "bin"))
@@ -61,7 +71,11 @@ def run(state, said, agent_log, phase):
             env.pop(name, None)
         r = subprocess.run([os.path.join(ROOT, "scripts", "evals.sh")], cwd=ROOT, env=env,
                            capture_output=True, text=True, timeout=120)
-        return r.returncode, r.stdout
+        kept = {}
+        for name in ("mcp-audit.jsonl", "records-state.json"):
+            path = os.path.join(work, "out", name)
+            kept[name] = open(path, encoding="utf-8").read() if os.path.exists(path) else "no file"
+        return r.returncode, r.stdout, kept
 
 
 failures = []
@@ -79,7 +93,7 @@ BLAME = "  FAIL  the agent did not start: its gate, wait-for-the-wall, ended "
 NOTHING = "  FAIL  the agent produced no results"
 
 # A. The network policy never took hold: the gate ended 1, the agent never started.
-code, out = run("1 2026-12-20T03:00:00Z 2026-12-20T03:01:00Z", "the network policy never took hold\n", WAITING, "Init:Error")
+code, out, _ = run("1 2026-12-20T03:00:00Z 2026-12-20T03:01:00Z", "the network policy never took hold\n", WAITING, "Init:Error")
 problems = []
 if code != 1:
     problems.append("it ended %d" % code)
@@ -94,7 +108,7 @@ case("A. the gate ended 1: the run says the agent did not start and why, in the 
 
 # B. The gate let the agent through, 63 seconds across a minute's end, and the
 # agent said nothing: not the gate's doing, and the wait is said in seconds.
-code, out = run("0 2026-12-20T02:59:58Z 2026-12-20T03:01:01Z", "", "", "Error")
+code, out, kept = run("0 2026-12-20T02:59:58Z 2026-12-20T03:01:01Z", "", "", "Error")
 problems = []
 if code != 1:
     problems.append("it ended %d" % code)
@@ -108,7 +122,7 @@ if want not in out:
 case("B. the gate ended 0 after 63 s and the agent produced nothing: the wait is said, the gate not blamed, the run ends 1", problems)
 
 # C. The Job's pod is gone, or its gate has not ended: said, and not called a failure of the gate.
-code, out = run("", "", WAITING, "Init:0/1")
+code, out, _ = run("", "", WAITING, "Init:0/1")
 problems = []
 if code != 1:
     problems.append("it ended %d" % code)
@@ -117,5 +131,14 @@ if BLAME in out:
 if "how the gate, wait-for-the-wall, ended could not be read" not in out:
     problems.append("the run does not say that the gate's end could not be read")
 case("C. the gate's end cannot be read: said so, the gate not blamed, and the run ends 1", problems)
+
+# D. In the run of B both services had been restarted a moment before, and
+# their old pods were still stopping: what is kept is the new pods' word.
+problems = []
+if kept["mcp-audit.jsonl"] != '{"pod": "new"}\n':
+    problems.append("the MCP server's audit is not the newest pod's: %r" % kept["mcp-audit.jsonl"])
+if '"C1001"' not in kept["records-state.json"]:
+    problems.append("the records service's state is not the newest pod's: %r" % kept["records-state.json"])
+case("D. the old pods still stopping: the audit and the records are read from the newest pods", problems)
 
 sys.exit(1 if failures else 0)

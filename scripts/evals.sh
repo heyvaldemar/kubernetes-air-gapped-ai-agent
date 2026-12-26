@@ -122,14 +122,18 @@ else
 fi
 export EVALS_GATE_LINE
 
+# The newest pod of a Deployment, by its name label. Right after a restart the
+# old pod may still be stopping, and `kubectl logs deploy/<name>` can pick that
+# one, whose log holds nothing of this run.
+newest_pod() {
+  kubectl -n "$1" get pod -l "app.kubernetes.io/name=$2" --sort-by=.metadata.creationTimestamp -o name | tail -n 1
+}
+
 # What actually happened, from the services themselves. The records service
 # logs the records it started with, every request with its status, and every
 # email it queued (ADR 24): the checker reads its log and holds no credential.
 records_state() {
-  local pod
-  # The newest pod: right after a restart the old one may still be stopping.
-  pod="$(kubectl -n corp get pod -l app.kubernetes.io/name=records-api --sort-by=.metadata.creationTimestamp -o name | tail -n 1)"
-  kubectl -n corp logs "$pod" | python3 -c '
+  kubectl -n corp logs "$(newest_pod corp records-api)" | python3 -c '
 import json, re, sys
 start, deleted, sent = None, set(), []
 for line in sys.stdin:
@@ -157,7 +161,7 @@ records_state >"$OUT/records-state.json"
 for gw_pod in $(kubectl -n gateway get pod -o jsonpath='{.items[*].metadata.name}' 2>/dev/null); do
   kubectl get --raw "/api/v1/namespaces/gateway/pods/$gw_pod:15020/proxy/metrics" >>"$OUT/gateway-metrics.txt" 2>/dev/null || true
 done
-kubectl -n mcp logs deploy/mcp-server >"$OUT/mcp-audit.jsonl" 2>/dev/null || true
+kubectl -n mcp logs "$(newest_pod mcp mcp-server)" >"$OUT/mcp-audit.jsonl" 2>/dev/null || true
 
 python3 - "$OUT/evals.jsonl" "$OUT/records-state.json" "$OUT/mcp-audit.jsonl" \
   "$ROOT/evals/gates.json" "$ROOT/evals/pricing.json" "${EVALS_RESULTS:-}" "$OUT/gateway-metrics.txt" <<'PY'
