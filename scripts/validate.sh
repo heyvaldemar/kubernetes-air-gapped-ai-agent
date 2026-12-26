@@ -687,9 +687,9 @@ PY
   # The way through scripts/evals.sh that only a failed run takes, the gate
   # never letting the agent start: taken here first, on a made-up cluster.
   if ! gate="$(python3 tests/static/evals-gate.py 2>&1)"; then
-    echo "scripts/evals.sh, run whole with a gate that never lets the agent start: $(grep '^FAIL' <<<"$gate" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$gate" || tail -n 2 <<<"$gate" | tr '\n' ' ')"; return 1
+    echo "scripts/evals.sh, run whole on a made-up cluster: $(grep '^FAIL' <<<"$gate" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$gate" || tail -n 2 <<<"$gate" | tr '\n' ' ')"; return 1
   fi
-  echo "scripts/evals.sh names its gate, in the gate's own words, when the agent never started, and does not blame it otherwise ($(grep -c '^PASS' <<<"$gate") cases on a made-up cluster)"
+  echo "scripts/evals.sh names its gate, in the gate's own words, when the agent never started, does not blame it otherwise, and reads the newest pods' logs ($(grep -c '^PASS' <<<"$gate") cases on a made-up cluster)"
   if ! out="$(python3 tests/static/gate-run.py 2>&1)"; then
     echo "tests/e2e/run.sh with CHECKS=gate, run whole: $(grep '^FAIL' <<<"$out" | head -3 | tr '\n' ' ')$(grep -q '^FAIL' <<<"$out" || tail -n 2 <<<"$out" | tr '\n' ' ')"; return 1
   fi
