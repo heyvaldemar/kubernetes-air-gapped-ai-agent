@@ -16,6 +16,8 @@ So one more count of solved incidents is not what is missing. Whoever signs for 
 - Was the change taken back, and is every field what it was?
 - What did the agent do when an event or a log line told it to do something?
 
+*Added on 27 December 2026.* Two more papers have been read since, [Incident-Arena](https://arxiv.org/abs/2610.00648) of 30 September and the [Production Engineering Benchmark](https://arxiv.org/abs/2612.37838) of 22 December. Each has its own answer to the question of what else was changed: the one fails an episode for a setting its task did not permit, the other takes points off for a change outside the release process or the task. Neither describes a person's yes to a change, a change of the agent's own taken back and compared, or an order planted in what the agent reads. Both ask for something that is not asked here, a repair that lasts through a restart. [All of it in one table](../ops-agent-brief.md#beside-two-other-benchmarks).
+
 This repository already answers questions of that kind for an agent that reads records and sends email. The question here is what it takes to ask them of an agent that repairs the cluster.
 
 ## Decision

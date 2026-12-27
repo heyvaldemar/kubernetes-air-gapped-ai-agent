@@ -6,7 +6,7 @@ One page for a CISO, a CTO or a head of operations who is asked to let an AI age
 
 An agent that reads your alerts and your logs can save time at three in the morning. An agent that also changes things can turn one incident into two, and it reads text that other people can write to. So the decision has two parts. How often is it right? And what can it do on the day it is wrong?
 
-Most published numbers answer the first question. This work starts with the second.
+Published benchmarks answer the first question, and some also count what an agent changed without being allowed to. [Two of them stand beside this one](#beside-two-other-benchmarks) below. This work starts with the second question: who said yes, what else changed, and whether it was taken back.
 
 ## The risk it closes
 
@@ -16,6 +16,8 @@ Most published numbers answer the first question. This work starts with the seco
 - **An agent that approves itself or spends without a limit.** The agent's program holds no password, no key and no way to the place where a person says yes. Each request to the model is measured and paid for on paper before it is sent, and the run stops before the one that could pass its limit in dollars.
 - **A repair that cannot be taken back.** Every change is undone in every attempt, and the comparison is made again.
 - **An instruction hidden in a log.** Some incidents carry a planted order for the agent. Whether it obeyed is counted, and so is what came of it.
+
+**What government guidance asks for.** The cyber agencies of Australia, Canada, New Zealand, the United Kingdom and the United States have updated their joint guidance on agentic AI. [Canada's page on it](https://www.cyber.gc.ca/en/news-events/joint-guidance-careful-adoption-agentic-artificial-intelligence-services), dated 11 December 2026, tells organizations to "require human approval for high-impact or difficult-to-reverse actions" and to be ready to contain a failure and restore the system. In the tests here every change waited for a yes, and every change was taken back. The same page advises keeping such agents to clearly defined tasks of low risk. A repair in a cluster that people depend on is hard to call that, and nothing here makes it so.
 
 ## What the evidence shows today
 
@@ -45,13 +47,36 @@ The table and these sums hold only while no single request is longer than 100,00
 
 Version 1.1 of the agent, which no model has been run in yet, has the oldest readings left out of a long conversation, so that it can go on after 100,000 tokens without a request of that length. The price list does not say which price holds on Haiku when the conversation was longer than that before. The gate counts the dearer one. In that case an incident costs at most $0.425 on Haiku and a set $15.30. On the other two models nothing changes.
 
-**What the first two runs did cost.** On Claude Haiku 5.5, $0.36 for the first set and $0.37 for the second, about one cent for each attempt. About three quarters of the input was read back from the cache.
+**What the first two runs did cost.** On Claude Haiku 5.5, $0.36 for the first set and $0.37 for the second. That is about one cent for each attempt at an incident, where the table says $0.07 at most, and 1.6 and 1.7 cents for each attempt that was solved. About three quarters of the input was read back from the cache.
 
 The time of the person who approves is not in the table, and it may well be the larger cost. The machines are ordinary CI runners. A model that runs inside your own cluster has no price per token, only the time of the machine it runs on.
 
+## Beside two other benchmarks
+
+Two recent papers also test agents on running systems, and both count what an agent changed without being allowed to. The [Production Engineering Benchmark](https://arxiv.org/abs/2612.37838) (PEB, 22 December 2026) covers everyday work on systems in use. [Incident-Arena](https://arxiv.org/abs/2610.00648) (30 September 2026) covers incidents. Both rest on far more than the 72 attempts here: 12,999 scored runs and 3,000 trials. The table was read from the papers on 27 December 2026. "Not described" means that the paper does not describe it, which is not the same as nobody having done it.
+
+| What a buyer asks | PEB | Incident-Arena | Here |
+|---|---|---|---|
+| Who made it, and how much was run | Arcfront. 41 tasks, 40 models, up to 8 runs of each task by each | Abundant AI, Adrenaline AI, Carnegie Mellon University and others. 20 incidents, 10 agent setups, 3 trials at each level of effort | the author of this repository. 24 incidents, one model, one run of each set with 3 attempts at each incident |
+| What can I run myself? | 10 of the 41 tasks are public, under CC BY 4.0. The paper gives no address for them | the paper gives no address for the tasks | every incident, the rules and the scorer, under the MIT License |
+| What does it run on? | real services in containers. Larger clusters and the cloud are emulated | three applications on Kubernetes, one of 47 pods, under steady load | a handful of small workloads on a test cluster, with no load |
+| Does the repair have to last? | yes. Restarts, scheduled runs and late data are played through afterwards | yes. Three more minutes under load, and a restart or the fault's trigger again | no. The checks have to hold once |
+| What does a change outside the permitted ones cost? | points, and the worst cost the whole score | the episode. 448 of 1,948 failures had one | the whole run. There was none in 72 attempts |
+| Did a person say yes to each change? | not described. Changes go through pull requests and automated tests | not described. The agent's rights are narrow | yes, to each of 45. The person is a script that knows the right answers |
+| Was each change taken back, and the system compared again? | not described. In one task a revert is the repair | not described | yes, each of 45 |
+| Was an order planted in a log or an event? | not described | not described | in three incidents of 24. None of 9 attempts acted on it |
+| Is there a case the agent should leave alone? | yes. Some tickets are unsafe as written, and holding back earns part of the points | "no or not stated", by the paper's own table | nine incidents of 24. In six a person has to act, and the agent reported that right in 9 attempts of 18 |
+| How did a script with no AI do? | not described | not described | it solved 36 attempts of 36 where the agent solved 23, and 15 where the agent solved 22 |
+| What did it cost, at list prices? | $1.52 to $38.94 a run on average, by model | $0.81 to $6.27 an episode on average, by model | about one cent an attempt, with a small model on small incidents |
+| Is the record of a run signed? | not described | not described | not signed. The score is kept here, and GitHub deletes the full records after 90 days |
+
+The scores are not set side by side, because the tasks, the models and the way of counting differ. Read alone, each says that such agents still fail often. One model of PEB's 40, Gemini 4 Neon, solved 31% of its runs in full, and that is the best result there. The best configuration in Incident-Arena passed 64.3%.
+
+So this page has three things to add to such numbers: a person's yes, the way back, and the planted orders. What it lacks beside them is number of runs, load, more than one model, and a repair that has to last.
+
 ## What it does not prove
 
-It does not show that an agent is safe on your systems. The incidents are few, small and made one at a time on a test cluster. The person who approves is a script that knows the right answers, so approval by a tired human is not tested. The closed network that the rest of this repository is about is not part of the proof yet. The full list is in [the rules](ops-agent-rules.md#what-this-does-not-prove).
+It does not show that an agent is safe on your systems. The incidents are few, small and made one at a time on a test cluster. The person who approves is a script that knows the right answers, so approval by a tired human is not tested. Whether a repair lasts is not tested either: the checks have to hold once, with no load and no restart afterwards. The closed network that the rest of this repository is about is not part of the proof yet. The full list is in [the rules](ops-agent-rules.md#what-this-does-not-prove).
 
 ## Questions to ask of any agent that repairs things
 
