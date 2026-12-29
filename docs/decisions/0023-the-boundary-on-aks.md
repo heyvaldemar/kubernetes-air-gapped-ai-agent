@@ -143,3 +143,7 @@ Nothing in it holds a password or a key. The test proves to Azure who it is with
 ### On Azure, 2026-12-22, on the schedule
 
 - [51036869537](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51036869537), the sixth scheduled run with the agent in a row, on main at 86cebad with azurerm 5.15.0: all 106 checks passed (counted in the run's `e2e-results-aks` artifact), and the teardown found nothing left of it or of any earlier run. GitHub started it at 10:42 UTC, about 7 h after the cron's 03:37. 0.93 h. The artifact measured 27 values where the earlier runs had 26. Its cost is not recorded here: the run's log, which holds the report with the list-price figure and the Cost Management read, answered HTTP 403, so no figure is given rather than an estimate.
+
+### On Azure, 2026-12-29, on the schedule
+
+- [52511587459](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/52511587459), the seventh scheduled run with the agent in a row, on main at bc0a05e with azurerm 5.15.0: all 106 checks passed (counted in the run's `e2e-results-aks` artifact, which holds 27 measured values as on 22 December), and the teardown found nothing left of it or of any earlier run. GitHub started it at 11:32 UTC, about 8 h after the cron's 03:37. 0.90 h. Its cost is not recorded here: the run's log, which holds the report with the list-price figure and the Cost Management read, answered HTTP 403, so no figure is given rather than an estimate.
