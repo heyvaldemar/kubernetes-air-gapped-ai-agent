@@ -13,6 +13,7 @@ sha256sum e2e-results-*.zip   # the value record.json gives as artifact.sha256
 
 | Cloud | Run | Started by | Ended | Date | Results kept |
 |---|---|---|---|---|---|
+| aws | [52943064924](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/52943064924) | schedule | success | 2026-12-31 | [aws/52943064924-1](aws/52943064924-1), 35102 bytes |
 | aks | [52511587459](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/52511587459) | schedule | success | 2026-12-29 | [aks/52511587459-1](aks/52511587459-1), 14722 bytes |
 | gke | [51772297576](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51772297576) | schedule | success | 2026-12-25 | [gke/51772297576-1](gke/51772297576-1), 14571 bytes |
 | aws | [51554920412](https://github.com/heyvaldemar/kubernetes-air-gapped-ai-agent/actions/runs/51554920412) | schedule | success | 2026-12-24 | [aws/51554920412-1](aws/51554920412-1), 35937 bytes |
