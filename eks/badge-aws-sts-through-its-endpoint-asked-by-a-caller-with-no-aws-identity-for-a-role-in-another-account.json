@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "label": "aws \u00b7 STS through its endpoint, asked by a caller with no AWS identity for a role in another account", "message": "HTTP 400", "color": "blue"}

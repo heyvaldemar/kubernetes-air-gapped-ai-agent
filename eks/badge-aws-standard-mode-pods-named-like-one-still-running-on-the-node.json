@@ -1,0 +1,1 @@
+{"schemaVersion": 1, "label": "aws \u00b7 standard mode, pods named like one still running on the node", "message": "0 of 3 got an answer from what their policy refuses, the API server and a pod in kube-system and a VPC endpoint", "color": "blue"}
